@@ -1,0 +1,17 @@
+# kinectd — acceso sin root al Kinect v1
+# Requiere systemd-logind (TAG+="uaccess"); no usa MODE=0666.
+# Si venís de Kinect for Linux, quitá sus reglas 51-kinect.rules/90-kinect.rules
+# para no mezclar ambos esquemas de permisos.
+
+# Kinect for Windows v1 (1473): hub, cámara y audio
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02c2", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02ae", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02ad", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02bb", TAG+="uaccess"
+
+# Variantes de hub/audio del Kinect for Windows
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02be", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02bf", TAG+="uaccess"
+
+# Xbox 360 Kinect (1414)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", ATTRS{idProduct}=="02b0", TAG+="uaccess"

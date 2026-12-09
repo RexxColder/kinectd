@@ -1,0 +1,9 @@
+[package]
+name = "kinectd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kinectd-video = { path = "../kinectd-video" }
+v4l = "0.14"

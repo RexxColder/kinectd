@@ -1,0 +1,242 @@
+# kinectd
+
+**Kinect v1 for Linux, reescrito en Rust.** Cámara RGB/IR/depth, cámara virtual, micrófono, motor/LED y firmware — sin root, sin SHM y sin Qt/OpenCV/OpenNI2.
+
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#licencia)
+[![Platform](https://img.shields.io/badge/platform-Linux-lightgrey.svg)](#requisitos)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](#compilar-y-correr-desde-el-código)
+
+![Captura de kinectd](docs/screenshot.png)
+
+`kinectd` es la reescritura de [Kinect for Linux](https://github.com/RexxColder/kinect-for-linux), el proyecto original en C++/Qt6 con daemon root, SHM y driver OpenNI2. El original sigue disponible y este repo es su sucesor limpio, pensado para ser más chico, seguro y fácil de empaquetar. Ver [Migración](docs/MIGRACION.md).
+
+## Estado
+
+Funciona en un **Kinect for Windows v1 (1473)** sobre **Arch Linux**:
+
+- Cámara **RGB 640×480@30**, **IR** y **depth** por libfreenect async.
+- **Cámara virtual** por v4l2loopback (`/dev/video10`).
+- **Micrófono UAC** nativo por PipeWire después de cargar el firmware.
+- **Motor y LED** por `02bb` IF0/IF1, sin desbindear `snd-usb-audio`.
+- **Firmware**: valida header/versión/SHA-256, sube el UAC y espera `02bb`; si falta, descarga/extrae el instalador oficial de Microsoft.
+- **Calidad de imagen**: Bayer→RGB con VNG/PPG/bilinear y selección automática según el CPU.
+- **AppImage** de ~7,1 MB con daemon, GUI y herramientas de extracción.
+
+Pendiente:
+
+1. systemd de usuario + instalador udev `uaccess` + nombre estable `/dev/kinect-camera`.
+2. Probar el cold boot completo (desenchufar/enchufar, `02ad` → subida → `02bb`) en otra máquina.
+3. Probar en otras distros y en el modelo 1414.
+4. Skeleton tracking del proyecto original: **no** está portado.
+
+## Requisitos
+
+- **Hardware:** Kinect for Windows v1 **1473** (probado) o Xbox 360 Kinect 1414 (cámara/audio; el motor puede requerir otro firmware).
+- **Sistema:** Linux x86-64, USB 2.0, PipeWire.
+- **Kernel:** `v4l2loopback` para la cámara virtual.
+- **Permisos:** reglas udev para acceder al Kinect sin root (ver abajo).
+- **Para compilar:** Rust 1.85+, `libfreenect`/`libusb` (headers y libs), `cabextract` y `7z` si vas a generar el AppImage.
+- **AppImage:** `appimagetool` solo para construir; el AppImage ya incluye `libfreenect`, `libusb`, `cabextract` y `7z`.
+
+## Instalación rápida (AppImage)
+
+El AppImage se genera localmente; todavía no hay release publicado:
+
+```bash
+git clone https://github.com/RexxColder/kinectd.git
+cd kinectd
+./packaging/build-appimage.sh
+./dist/kinectd-0.1.0-x86_64.AppImage
+```
+
+El `AppRun` levanta el daemon si no hay otro corriendo y abre la GUI. Los logs del daemon quedan en `~/.cache/kinectd/kinectd-appimage.log`.
+
+## Compilar y correr desde el código
+
+```bash
+cargo build --release -p kinectd -p kinectd-gui
+./target/release/kinectd --device /dev/video10 &
+./target/release/kinectd-gui
+```
+
+Dependencias por distro (nombres orientativos):
+
+```bash
+# Arch
+sudo pacman -S --needed base-devel rust libfreenect libusb v4l2loopback-dkms \
+    v4l-utils pipewire cabextract 7zip
+
+# Debian/Ubuntu
+sudo apt install build-essential cargo libfreenect-dev libusb-1.0-0-dev \
+    v4l2loopback-dkms v4l-utils pipewire cabextract p7zip-full
+```
+
+## Permisos y cámara virtual
+
+El repo incluye reglas de ejemplo. Para acceso sin root se recomienda `uaccess` (ACL de systemd-logind), no `MODE=0666`:
+
+```bash
+sudo install -Dm644 packaging/udev/90-kinectd.rules /etc/udev/rules.d/90-kinectd.rules
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+
+sudo install -Dm644 packaging/modprobe.d/kinectd.conf /etc/modprobe.d/kinectd.conf
+sudo modprobe v4l2loopback
+```
+
+Comprobá que aparezca el loopback:
+
+```bash
+v4l2-ctl --list-devices
+# ...
+# Kinect (platform:v4l2loopback-010):
+#     /dev/video10
+```
+
+> Las reglas `uaccess` están incluidas pero **todavía no las validé en un sistema limpio**. Si venís del proyecto original, las reglas viejas con `MODE=0666` también funcionan; no mezcles ambas. El módulo `v4l2loopback` debe estar cargado con `exclusive_caps=1`.
+
+## Uso
+
+En la GUI:
+
+- **RGB / IR / Depth** cambian el stream del daemon. IR es gris real y depth usa un mapa de calor cálido.
+- **Ajustes → Imagen** elige **Auto / Suave / Equilibrada / Nítida**. Auto mide el CPU al arrancar.
+- **Virtual** prende/apaga la cámara virtual; el resto de las apps la ven como una webcam.
+- **Motor**: tilt y LED se aplican solos, con debounce; no hay botón “Aplicar”.
+- **Firmware**: si `02bb` ya está, no hay popup. Si el Kinect vuelve a `02ad`, ofrece descargar/extraer/subir y esperar la reconexión.
+
+El daemon expone un socket local en `$XDG_RUNTIME_DIR/kinectd/control.sock` (0600):
+
+```bash
+printf 'status\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/kinectd/control.sock
+printf 'mode ir\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/kinectd/control.sock
+printf 'quality sharp\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/kinectd/control.sock
+```
+
+También podés fijar la calidad inicial por entorno:
+
+```bash
+KINECTD_QUALITY=auto|fast|balanced|sharp kinectd --device /dev/video10
+```
+
+## Calidad de imagen
+
+El Kinect entrega color en **Bayer GRBG 640×480**. En vez de dejar que libfreenect haga siempre el bilinear simple, el daemon pide el Bayer crudo y lo convierte con uno de estos modos:
+
+| Modo | Algoritmo | Para qué |
+|---|---|---|
+| **Auto** (default) | mide al arrancar | elige VNG, PPG o bilinear según tu CPU |
+| **Suave** | bilinear rápido | CPUs muy lentas / mínimo costo |
+| **Equilibrada** | PPG | más detalle sin tanto costo |
+| **Nítida** | VNG | mejor detalle en pelo, texto y bordes |
+
+`Auto` corre un benchmark sintético de 640×480 al iniciar y elige el algoritmo de mayor calidad que entre en **25 ms** de presupuesto; así no asume una GPU ni un CPU puntual. En un CPU muy lento cae a bilinear. El modo efectivo aparece en el log y por `status`.
+
+No usa GPU, IA ni OpenCV: `demosaic` es Rust puro y el fallback está en el mismo binario. En el equipo de desarrollo, el benchmark de `Auto` dio VNG ~7,6 ms, PPG ~6,0 ms y bilinear ~0,4 ms, con 30 fps estables; esos números son solo de referencia y no un requisito.
+
+## Arquitectura
+
+```
+Kinect 1473
+├── 02c2 hub
+│   ├── 02ae cámara  → libfreenect async (camera-only)
+│   │                  → Bayer→RGB (VNG/PPG/bilinear)
+│   │                  → v4l2loopback /dev/video10
+│   └── 02ad audio   → firmware UAC ──► 02bb
+│                                         ├── UAC nativo → PipeWire (micrófono)
+│                                         └── IF0/IF1 → motor/LED
+└── GUI/CLI → socket 0600 en $XDG_RUNTIME_DIR/kinectd/control.sock
+```
+
+- **Cero root en runtime.** El daemon corre como usuario; udev `uaccess` le da acceso al USB.
+- **Cero SHM/PID/socket global.** Video por v4l2loopback, audio por PipeWire, control por socket 0600.
+- **Camera-only.** libfreenect se abre con `FREENECT_DEVICE_CAMERA` para no reclamar `02bb`; así el motor y el audio conviven.
+- **Firmware no bundleado.** Se descarga a pedido, se verifica SHA-256, se extrae con `cabextract` + `7z`, se cachea en `~/.local/share/kinectd/firmware/`; el instalador queda en `~/.cache/kinectd/` para reutilizarlo.
+- **Sin firmware, la cámara funciona**; motor/LED y micrófono no.
+
+## Firmware y licencia de Microsoft
+
+El firmware UAC de Microsoft no forma parte del repositorio ni del AppImage. Si falta, la GUI ofrece descargar el **KinectRuntime v1.8** oficial, verificar su SHA-256, extraer el UAC y subirlo al Kinect. El instalador y el firmware quedan cacheados localmente; no se redistribuyen.
+
+Sin firmware el Kinect aparece como `045e:02ad`; después de la subida, como `045e:02bb`. El flujo de subida está implementado y probado con el instalador local, pero **falta validar el cold boot completo** en un arranque limpio.
+
+## Migración desde Kinect for Linux
+
+Este proyecto nace de [Kinect for Linux](https://github.com/RexxColder/kinect-for-linux) (MIT, C++/Qt6, `k4wd`, SHM, OpenNI2, MediaPipe). Se conservaron las cosas que funcionaban —IDs USB, protocolo del motor/LED, audio UAC, cámara, idea de cámara virtual y la experiencia de uso— y se reemplazó la arquitectura:
+
+| Original | kinectd |
+|---|---|
+| Daemon root `k4wd` | Daemon de usuario |
+| SHM para video/audio | v4l2loopback + PipeWire |
+| `/dev/video100` | `/dev/video10` (estable pendiente) |
+| Qt6 | eframe/egui |
+| OpenNI2 + MediaPipe | Núcleo cámara/mic/motor; skeleton no portado |
+| PulseAudio null-sink | UAC nativo por PipeWire |
+| CMake/`setup.sh` | Cargo/AppImage |
+| Bilinear de libfreenect | Bayer + VNG/PPG automático |
+
+El repo original **no se borra ni se modifica**. Los consumidores de OpenNI2 y el skeleton tracking no son compatibles con este daemon; para eso seguí usando el proyecto original por ahora. Más detalle en [docs/MIGRACION.md](docs/MIGRACION.md).
+
+Si venís del proyecto viejo, pará el servicio antes de probar este para que no peleen por el USB:
+
+```bash
+systemctl --user disable --now k4wd
+```
+
+## Estructura
+
+```
+Cargo.toml
+crates/
+  kinectd/           # daemon + socket de control
+  kinectd-gui/       # GUI eframe/egui
+  kinectd-video/     # libfreenect FFI + Bayer→RGB + IR/depth + YUYV
+  kinectd-usb/       # motor/LED por rusb
+  kinectd-firmware/  # validación, upload, descarga y extracción
+packaging/
+  AppRun
+  build-appimage.sh
+  kinectd.desktop
+  kinectd.svg
+  modprobe.d/kinectd.conf
+  udev/90-kinectd.rules
+docs/
+  MIGRACION.md
+  screenshot.png
+assets/fonts/        # DejaVu Serif + licencia
+```
+
+## Problemas comunes
+
+- **`LIBUSB_ERROR_BUSY` / la cámara no abre:** hay otro daemon o el `k4wd` viejo corriendo. Pará el servicio viejo, matá el proceso por PID y, si hace falta, desenchufá/enchufá el Kinect.
+- **`/dev/video10` no existe:** cargá `v4l2loopback` con el módulo configurado (`sudo modprobe v4l2loopback`) y revisá `v4l2-ctl --list-devices`.
+- **Preview negro o `EIO` al abrir la GUI:** el primer intento puede fallar mientras el loopback arranca; la GUI reintenta. Mirá `~/.cache/kinectd/kinectd-appimage.log`.
+- **No aparece el micrófono:** necesita firmware (`02bb`) y PipeWire; buscá “Kinect USB Audio” en `wpctl status`.
+- **El motor da `Busy`:** no uses la API `freenect_sync` ni el daemon viejo al mismo tiempo; `kinectd` abre la cámara en modo camera-only.
+- **Se ve lento:** probá **Suave** o **Auto** en Ajustes; el modo Nítida usa VNG y necesita más CPU.
+
+## Roadmap
+
+- Instalador con systemd de usuario, udev `uaccess` y `/dev/kinect-camera` estable.
+- Cold boot probado en un sistema limpio y en otra distro.
+- Probar 1414 y otros modelos.
+- Evaluar upscale 2× opcional; no se incluyó para no romper compatibilidad en PCs lentas.
+- Skeleton tracking: fuera del alcance actual; queda en el proyecto original.
+
+## Créditos
+
+- [Kinect for Linux](https://github.com/RexxColder/kinect-for-linux) — proyecto original y base de la migración (MIT).
+- [OpenKinect/libfreenect](https://github.com/OpenKinect/libfreenect) — acceso a la cámara y al motor.
+- [libusb](https://libusb.info/) — USB.
+- [eframe/egui](https://github.com/emilk/egui) — GUI.
+- [demosaic](https://crates.io/crates/demosaic) — VNG/PPG/AHD en Rust.
+- [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) y [PipeWire](https://pipewire.org/) — cámara virtual y audio.
+- [DejaVu Fonts](https://dejavu-fonts.github.io/) — tipografía del wordmark.
+
+Kinect es una marca de Microsoft. Este proyecto no está afiliado a Microsoft. El firmware de Microsoft no se distribuye con el código ni con el AppImage.
+
+## Licencia
+
+El código de `kinectd` es **MIT OR Apache-2.0**. Ver [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE), [NOTICE](NOTICE) y [THIRD_PARTY.md](THIRD_PARTY.md). El proyecto original es MIT.
+
+El AppImage incluye `libfreenect` (GPL-2.0-or-later en el build de Arch), `cabextract` (GPL-2.0-or-later) y `7-Zip` (LGPL-2.1-or-later); esos componentes conservan sus licencias. El firmware de Microsoft no se incluye.

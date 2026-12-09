@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=kinectd
+Comment=Kinect for Windows camera and virtual camera
+Exec=kinectd-gui
+Icon=kinectd
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;Utility;
+Keywords=kinect;camera;webcam;virtual camera;

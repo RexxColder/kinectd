@@ -1,0 +1,13 @@
+kinectd
+Copyright (c) 2026 Facundo Nahuel Paletta (RexxColder) and kinectd contributors
+
+This project is a rewrite of Kinect for Linux:
+  https://github.com/RexxColder/kinect-for-linux
+  Copyright (c) 2026 Kinect for Linux Contributors
+  Licensed under the MIT License.
+
+The original repository is not vendored in this project; it remains available
+at the URL above. Parts of its hardware knowledge, protocol documentation and
+user experience were used as reference for this rewrite.
+
+Third-party components and their licenses are listed in THIRD_PARTY.md.

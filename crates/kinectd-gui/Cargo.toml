@@ -1,0 +1,13 @@
+[package]
+name = "kinectd-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+kinectd-video = { path = "../kinectd-video" }
+kinectd-usb = { path = "../kinectd-usb" }
+kinectd-firmware = { path = "../kinectd-firmware" }
+v4l = "0.14"

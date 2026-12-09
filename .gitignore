@@ -1,0 +1,14 @@
+/target
+/dist
+/AppDir
+/Squashfs-root
+*.AppImage
+*.bin
+*.exe
+UACFirmware
+audios.bin
+*.bak-*
+*.log
+*.ppm
+*.raw
+.DS_Store
