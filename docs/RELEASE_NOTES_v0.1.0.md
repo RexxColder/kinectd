@@ -51,8 +51,8 @@ chmod +x kinectd-0.1.0-x86_64.AppImage
 
 ## Migración
 
-Este proyecto es la reescritura de [Kinect for Linux](https://github.com/RexxColder/kinect-for-linux). El repo original sigue disponible; ver [docs/MIGRACION.md](docs/MIGRACION.md).
+Este proyecto es la reescritura de [Kinect for Linux](https://github.com/RexxColder/kinect-for-linux). El repo original sigue disponible; ver [docs/MIGRACION.md](https://github.com/RexxColder/kinectd/blob/main/docs/MIGRACION.md).
 
 ## Licencia
 
-Código: MIT OR Apache-2.0. El AppImage incluye componentes GPL/LGPL (libfreenect, cabextract, 7-Zip); ver [THIRD_PARTY.md](THIRD_PARTY.md). El firmware de Microsoft no se redistribuye.
+Código: MIT OR Apache-2.0. El AppImage incluye componentes GPL/LGPL (libfreenect, cabextract, 7-Zip); ver [THIRD_PARTY.md](https://github.com/RexxColder/kinectd/blob/main/THIRD_PARTY.md). El firmware de Microsoft no se redistribuye.
