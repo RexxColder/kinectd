@@ -10,4 +10,3 @@ egui.workspace = true
 kinectd-video = { path = "../kinectd-video" }
 kinectd-usb = { path = "../kinectd-usb" }
 kinectd-firmware = { path = "../kinectd-firmware" }
-v4l = "0.14"

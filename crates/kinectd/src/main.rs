@@ -5,6 +5,9 @@
 //!   mode rgb | mode ir | mode depth
 //!   quality auto | quality fast | quality balanced | quality sharp
 //!
+//! La GUI recibe el preview por `$XDG_RUNTIME_DIR/kinectd/preview.sock` para
+//! no ocupar `/dev/video10`; el loopback queda libre para Discord/navegadores.
+//!
 //! Usa libfreenect en modo camera-only (FREENECT_DEVICE_CAMERA) para no
 //! retener `02bb`; motor y audio pueden convivir.
 
@@ -18,8 +21,11 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use jpeg_encoder::{ColorType as JpegColorType, Encoder as JpegEncoder};
 use kinectd_video::{CameraFrame, Demosaicer, EffectiveQuality, Quality};
 use v4l::buffer::Type;
+
+mod preview;
 use v4l::format::{Format, FourCC};
 use v4l::io::traits::OutputStream;
 use v4l::prelude::*;
@@ -33,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let fmt = Format::new(
         kinectd_video::WIDTH as u32,
         kinectd_video::HEIGHT as u32,
-        FourCC::new(b"YUYV"),
+        FourCC::new(b"MJPG"),
     );
     let actual = Output::set_format(&dev, &fmt)?;
     eprintln!(
@@ -45,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut yuyv = vec![0u8; kinectd_video::YUYV_SIZE];
     let mut rgb = vec![0u8; kinectd_video::RGB_SIZE];
     let mut depth_rgb = vec![0u8; kinectd_video::RGB_SIZE];
+    let mut jpeg = Vec::with_capacity(256 * 1024);
     let mut demosaicer = Demosaicer::new();
 
     let quality_requested = Arc::new(AtomicU8::new(Quality::Auto as u8));
@@ -70,6 +77,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("kinectd: control socket: {err}");
     }
 
+    let preview_hub = match preview::PreviewHub::spawn() {
+        Ok(hub) => Some(hub),
+        Err(err) => {
+            eprintln!("kinectd: preview: {err}");
+            None
+        }
+    };
+
     let running = Arc::new(AtomicBool::new(true));
     let start = Instant::now();
     let mut frames = 0u64;
@@ -83,30 +98,70 @@ fn main() -> Result<(), Box<dyn Error>> {
         &quality_requested,
         &quality_effective,
         |frame| {
-            match frame {
+            let jpeg_src: &[u8] = match frame {
                 CameraFrame::Bayer(data, quality) => {
                     demosaicer.process(data, quality, &mut rgb);
                     kinectd_video::rgb_to_yuyv(&rgb, &mut yuyv);
+                    &rgb
                 }
-                CameraFrame::Ir(data) => kinectd_video::ir_to_yuyv(data, &mut yuyv),
+                CameraFrame::Ir(data) => {
+                    kinectd_video::ir_to_rgb(data, &mut rgb);
+                    kinectd_video::ir_to_yuyv(data, &mut yuyv);
+                    &rgb
+                }
                 CameraFrame::DepthMm(data) => {
                     kinectd_video::depth_mm_to_rgb(data, &mut depth_rgb);
                     kinectd_video::rgb_to_yuyv(&depth_rgb, &mut yuyv);
+                    &depth_rgb
                 }
+            };
+
+            if let Some(hub) = &preview_hub {
+                hub.send(&yuyv);
             }
 
-            match OutputStream::next(&mut stream) {
-                Ok((buf, meta)) => {
-                    let n = yuyv.len().min(buf.len());
-                    buf[..n].copy_from_slice(&yuyv[..n]);
-                    meta.field = 0;
-                    meta.bytesused = n as u32;
-                    frames += 1;
+            jpeg.clear();
+            let encoded = {
+                let encoder = JpegEncoder::new(&mut jpeg, 85);
+                encoder
+                    .encode(
+                        jpeg_src,
+                        kinectd_video::WIDTH as u16,
+                        kinectd_video::HEIGHT as u16,
+                        JpegColorType::Rgb,
+                    )
+                    .is_ok()
+            };
+            if !encoded {
+                errors += 1;
+                if errors <= 3 {
+                    eprintln!("kinectd: no pude codificar el frame MJPEG");
                 }
-                Err(err) => {
-                    errors += 1;
-                    if errors <= 3 {
-                        eprintln!("kinectd: error escribiendo loopback: {err}");
+            } else {
+                match OutputStream::next(&mut stream) {
+                    Ok((buf, meta)) => {
+                        if jpeg.len() > buf.len() {
+                            errors += 1;
+                            if errors <= 3 {
+                                eprintln!(
+                                    "kinectd: frame MJPEG no entra en el buffer ({} > {})",
+                                    jpeg.len(),
+                                    buf.len()
+                                );
+                            }
+                        } else {
+                            let n = jpeg.len();
+                            buf[..n].copy_from_slice(&jpeg[..n]);
+                            meta.field = 0;
+                            meta.bytesused = n as u32;
+                            frames += 1;
+                        }
+                    }
+                    Err(err) => {
+                        errors += 1;
+                        if errors <= 3 {
+                            eprintln!("kinectd: error escribiendo loopback: {err}");
+                        }
                     }
                 }
             }

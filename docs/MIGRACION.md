@@ -48,7 +48,7 @@ La reescritura busca lo mismo con menos piezas: daemon de usuario, video por v4l
 | Lenguaje | C++ | Rust |
 | GUI | Qt6 | eframe/egui |
 | Daemon | `k4wd` con root | `kinectd` como usuario |
-| Video | SHM + V4L2 | libfreenect async → v4l2loopback |
+| Video | SHM + V4L2 | libfreenect async → v4l2loopback MJPEG + `preview.sock` para la GUI |
 | Audio | PulseAudio null-sink | UAC nativo → PipeWire |
 | Control | `/tmp/k4w.sock` | `$XDG_RUNTIME_DIR/kinectd/control.sock` (0600) |
 | Cámara virtual | `/dev/video100` | `/dev/video10` (nombre estable pendiente) |

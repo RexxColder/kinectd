@@ -15,9 +15,10 @@
 Funciona en un **Kinect for Windows v1 (1473)** sobre **Arch Linux**:
 
 - Cámara **RGB 640×480@30**, **IR** y **depth** por libfreenect async.
-- **Cámara virtual** por v4l2loopback (`/dev/video10`).
-- **Micrófono UAC** nativo por PipeWire después de cargar el firmware.
-- **Motor y LED** por `02bb` IF0/IF1, sin desbindear `snd-usb-audio`.
+- **Cámara virtual MJPEG 640×480@30** por v4l2loopback (`/dev/video10`), compatible con Discord, Chrome y Firefox.
+- **GUI sin ocupar la cámara**: el preview llega por `$XDG_RUNTIME_DIR/kinectd/preview.sock` (0600).
+- **Micrófono UAC** nativo por PipeWire después de cargar el firmware (probado a 48 kHz).
+- **Motor y LED** por `02bb` IF0/IF1, sin desbindear `snd-usb-audio` (tilt y LED probados).
 - **Firmware**: valida header/versión/SHA-256, sube el UAC y espera `02bb`; si falta, descarga/extrae el instalador oficial de Microsoft.
 - **Calidad de imagen**: Bayer→RGB con VNG/PPG/bilinear y selección automática según el CPU.
 - **AppImage** de ~7,1 MB con daemon, GUI y herramientas de extracción.
@@ -38,9 +39,16 @@ Pendiente:
 - **Para compilar:** Rust 1.85+, `libfreenect`/`libusb` (headers y libs), `cabextract` y `7z` si vas a generar el AppImage.
 - **AppImage:** `appimagetool` solo para construir; el AppImage ya incluye `libfreenect`, `libusb`, `cabextract` y `7z`.
 
-## Instalación rápida (AppImage)
+## Descargar / instalar
 
-El AppImage se genera localmente; todavía no hay release publicado:
+El [release](https://github.com/RexxColder/kinectd/releases/latest) incluye el AppImage para x86-64:
+
+```bash
+chmod +x kinectd-0.1.0-x86_64.AppImage
+./kinectd-0.1.0-x86_64.AppImage
+```
+
+También se puede generar localmente:
 
 ```bash
 git clone https://github.com/RexxColder/kinectd.git
@@ -102,6 +110,7 @@ En la GUI:
 - **RGB / IR / Depth** cambian el stream del daemon. IR es gris real y depth usa un mapa de calor cálido.
 - **Ajustes → Imagen** elige **Auto / Suave / Equilibrada / Nítida**. Auto mide el CPU al arrancar.
 - **Virtual** prende/apaga la cámara virtual; el resto de las apps la ven como una webcam.
+- **La GUI no abre `/dev/video10`**: recibe el preview por `preview.sock`. Podés dejarla abierta mientras Discord/Chrome/Firefox usan la cámara.
 - **Motor**: tilt y LED se aplican solos, con debounce; no hay botón “Aplicar”.
 - **Firmware**: si `02bb` ya está, no hay popup. Si el Kinect vuelve a `02ad`, ofrece descargar/extraer/subir y esperar la reconexión.
 
@@ -118,6 +127,18 @@ También podés fijar la calidad inicial por entorno:
 ```bash
 KINECTD_QUALITY=auto|fast|balanced|sharp kinectd --device /dev/video10
 ```
+
+## Cámara virtual en apps
+
+- La cámara virtual entrega **MJPEG 640×480@30**. Es el formato que negocia el backend PipeWire de Discord y también funciona en Chrome y Firefox.
+- **Chrome, Firefox y Discord Phoenix**: verificados con la GUI abierta. Discord abrió `640x480@30 Mjpeg` y entregó el primer frame; Chrome/Firefox se probaron con `getUserMedia`.
+- **Discord**: si no aparece “Kinect”, reiniciá Discord una vez y elegilo en **User Settings → Voice & Video → Camera**. La GUI ya no compite por el dispositivo.
+- **Una app por vez**: v4l2loopback permite un solo lector que haga streaming a la vez. Si Discord está usando la cámara, Chrome/Firefox no pueden abrirla en simultáneo; cerrá la app que la esté usando. La GUI ya no cuenta como lector.
+- Si una app no ve el dispositivo, comprobá que el daemon esté escribiendo:
+  ```bash
+  v4l2-ctl -d /dev/video10 --list-formats-ext
+  # YUYV 640x480 @ 30 fps
+  ```
 
 ## Calidad de imagen
 
@@ -141,15 +162,16 @@ Kinect 1473
 ├── 02c2 hub
 │   ├── 02ae cámara  → libfreenect async (camera-only)
 │   │                  → Bayer→RGB (VNG/PPG/bilinear)
-│   │                  → v4l2loopback /dev/video10
+│   │                  → v4l2loopback /dev/video10 (apps, MJPEG)
+│   │                  → preview.sock 0600 (GUI)
 │   └── 02ad audio   → firmware UAC ──► 02bb
 │                                         ├── UAC nativo → PipeWire (micrófono)
 │                                         └── IF0/IF1 → motor/LED
-└── GUI/CLI → socket 0600 en $XDG_RUNTIME_DIR/kinectd/control.sock
+└── GUI/CLI → control.sock + preview.sock (0600)
 ```
 
 - **Cero root en runtime.** El daemon corre como usuario; udev `uaccess` le da acceso al USB.
-- **Cero SHM/PID/socket global.** Video por v4l2loopback, audio por PipeWire, control por socket 0600.
+- **Cero SHM/PID/socket global.** Video por v4l2loopback, preview por socket local, audio por PipeWire y control por socket 0600.
 - **Camera-only.** libfreenect se abre con `FREENECT_DEVICE_CAMERA` para no reclamar `02bb`; así el motor y el audio conviven.
 - **Firmware no bundleado.** Se descarga a pedido, se verifica SHA-256, se extrae con `cabextract` + `7z`, se cachea en `~/.local/share/kinectd/firmware/`; el instalador queda en `~/.cache/kinectd/` para reutilizarlo.
 - **Sin firmware, la cámara funciona**; motor/LED y micrófono no.
@@ -210,7 +232,9 @@ assets/fonts/        # DejaVu Serif + licencia
 
 - **`LIBUSB_ERROR_BUSY` / la cámara no abre:** hay otro daemon o el `k4wd` viejo corriendo. Pará el servicio viejo, matá el proceso por PID y, si hace falta, desenchufá/enchufá el Kinect.
 - **`/dev/video10` no existe:** cargá `v4l2loopback` con el módulo configurado (`sudo modprobe v4l2loopback`) y revisá `v4l2-ctl --list-devices`.
-- **Preview negro o `EIO` al abrir la GUI:** el primer intento puede fallar mientras el loopback arranca; la GUI reintenta. Mirá `~/.cache/kinectd/kinectd-appimage.log`.
+- **La GUI no muestra imagen:** verificá que exista `$XDG_RUNTIME_DIR/kinectd/preview.sock` y que el daemon esté corriendo; la GUI ya no abre `/dev/video10`.
+- **Discord/Chrome/Firefox no ven la cámara:** el daemon tiene que estar escribiendo (comprobá `v4l2-ctl -d /dev/video10 --list-formats-ext`); cerrá la app que ya esté usando el stream y reiniciá la que falla. v4l2loopback admite un solo lector de streaming; la GUI ya no compite.
+- **Una app vieja no acepta MJPEG:** la cámara virtual entrega `MJPG`; si la app no lo soporta, todavía no hay fallback YUYV. Chrome, Firefox y Discord sí lo aceptan.
 - **No aparece el micrófono:** necesita firmware (`02bb`) y PipeWire; buscá “Kinect USB Audio” en `wpctl status`.
 - **El motor da `Busy`:** no uses la API `freenect_sync` ni el daemon viejo al mismo tiempo; `kinectd` abre la cámara en modo camera-only.
 - **Se ve lento:** probá **Suave** o **Auto** en Ajustes; el modo Nítida usa VNG y necesita más CPU.

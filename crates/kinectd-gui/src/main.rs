@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -190,7 +190,7 @@ impl KinectApp {
         apply_style(&cc.egui_ctx, dark);
         let latest_frame = Arc::new(Mutex::new(None));
         let capture_stop = Arc::new(AtomicBool::new(false));
-        start_capture_thread(cc.egui_ctx.clone(), latest_frame.clone(), capture_stop.clone());
+        start_preview_thread(cc.egui_ctx.clone(), latest_frame.clone(), capture_stop.clone());
         let (motor_tx, motor_rx) = start_motor_worker();
         let (firmware_tx, firmware_rx) = mpsc::channel();
         let firmware = detect_firmware_state();
@@ -1607,61 +1607,57 @@ fn start_motor_worker() -> (Sender<MotorCommand>, Receiver<MotorEvent>) {
     (cmd_tx, event_rx)
 }
 
-fn start_capture_thread(
+fn start_preview_thread(
     ctx: egui::Context,
     slot: Arc<Mutex<Option<Vec<u8>>>>,
     stop: Arc<AtomicBool>,
 ) {
     std::thread::spawn(move || {
         let mut announced = false;
+        let mut yuyv = vec![0u8; kinectd_video::YUYV_SIZE];
+        let mut rgb = vec![0u8; kinectd_video::RGB_SIZE];
         while !stop.load(Ordering::SeqCst) {
-            let dev = match v4l::Device::with_path("/dev/video10") {
-                Ok(dev) => dev,
+            let path = match preview_path() {
+                Ok(path) => path,
                 Err(err) => {
                     if !announced {
-                        eprintln!("kinectd-gui: no se puede abrir /dev/video10: {err}");
+                        eprintln!("kinectd-gui: {err}");
                         announced = true;
                     }
                     std::thread::sleep(Duration::from_secs(1));
                     continue;
                 }
             };
-            let fmt = v4l::format::Format::new(
-                kinectd_video::WIDTH as u32,
-                kinectd_video::HEIGHT as u32,
-                v4l::format::FourCC::new(b"YUYV"),
-            );
-            let _ = v4l::video::Capture::set_format(&dev, &fmt);
-            let mut stream = match v4l::io::mmap::Stream::with_buffers(
-                &dev,
-                v4l::buffer::Type::VideoCapture,
-                4,
-            ) {
-                Ok(stream) => stream,
-                Err(err) => {
+            match UnixStream::connect(&path) {
+                Ok(mut stream) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                     if !announced {
-                        eprintln!("kinectd-gui: no se puede crear el stream: {err}");
+                        eprintln!("kinectd-gui: preview conectado en {}", path.display());
                         announced = true;
                     }
-                    std::thread::sleep(Duration::from_millis(500));
-                    continue;
-                }
-            };
-            announced = true;
-            while !stop.load(Ordering::SeqCst) {
-                match v4l::io::traits::CaptureStream::next(&mut stream) {
-                    Ok((buf, _)) => {
-                        let n = kinectd_video::YUYV_SIZE.min(buf.len());
-                        let mut rgb = vec![0u8; kinectd_video::RGB_SIZE];
-                        kinectd_video::yuyv_to_rgb(&buf[..n], &mut rgb);
-                        if let Ok(mut guard) = slot.lock() {
-                            *guard = Some(rgb);
+                    loop {
+                        if stop.load(Ordering::SeqCst) {
+                            break;
                         }
-                        ctx.request_repaint();
+                        match stream.read_exact(&mut yuyv) {
+                            Ok(()) => {
+                                kinectd_video::yuyv_to_rgb(&yuyv, &mut rgb);
+                                if let Ok(mut guard) = slot.lock() {
+                                    *guard = Some(rgb.clone());
+                                }
+                                ctx.request_repaint();
+                            }
+                            Err(_) => break,
+                        }
                     }
-                    Err(err) => {
-                        eprintln!("kinectd-gui: error de captura: {err}");
-                        break;
+                }
+                Err(err) => {
+                    if !announced {
+                        eprintln!(
+                            "kinectd-gui: esperando preview en {}: {err}",
+                            path.display()
+                        );
+                        announced = true;
                     }
                 }
             }
@@ -1674,6 +1670,12 @@ fn control_path() -> Result<PathBuf, String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(|| "XDG_RUNTIME_DIR no está definido".to_owned())?;
     Ok(PathBuf::from(runtime).join("kinectd/control.sock"))
+}
+
+fn preview_path() -> Result<PathBuf, String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .ok_or_else(|| "XDG_RUNTIME_DIR no está definido".to_owned())?;
+    Ok(PathBuf::from(runtime).join("kinectd/preview.sock"))
 }
 
 fn main() -> eframe::Result {

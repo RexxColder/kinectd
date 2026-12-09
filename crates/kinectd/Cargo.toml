@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 kinectd-video = { path = "../kinectd-video" }
 v4l = "0.14"
+jpeg-encoder = "0.7"

@@ -1291,6 +1291,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1311,6 +1317,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kinectd"
 version = "0.1.0"
 dependencies = [
+ "jpeg-encoder",
  "kinectd-video",
  "v4l",
 ]
@@ -1335,7 +1342,6 @@ dependencies = [
  "kinectd-firmware",
  "kinectd-usb",
  "kinectd-video",
- "v4l",
 ]
 
 [[package]]

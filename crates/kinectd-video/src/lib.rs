@@ -476,6 +476,17 @@ where
     Ok(())
 }
 
+/// Convierte IR 8-bit (640x480) a RGB gris, para el stream MJPEG.
+pub fn ir_to_rgb(ir: &[u8], rgb: &mut [u8]) {
+    assert!(ir.len() >= IR_SIZE);
+    assert_eq!(rgb.len(), RGB_SIZE);
+    for (i, &value) in ir.iter().take(IR_SIZE).enumerate() {
+        rgb[i * 3] = value;
+        rgb[i * 3 + 1] = value;
+        rgb[i * 3 + 2] = value;
+    }
+}
+
 /// Convierte IR 8-bit (640x480) a YUYV.
 pub fn ir_to_yuyv(ir: &[u8], yuyv: &mut [u8]) {
     assert!(ir.len() >= IR_SIZE);

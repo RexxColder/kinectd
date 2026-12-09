@@ -10,6 +10,7 @@ licencia; la licencia MIT/Apache-2.0 de `kinectd` no reemplaza las de terceros.
 | [libusb](https://libusb.info/) | Acceso USB | LGPL-2.1-or-later | https://libusb.info/ |
 | [eframe/egui](https://github.com/emilk/egui) | GUI | MIT OR Apache-2.0 | https://github.com/emilk/egui |
 | [demosaic](https://crates.io/crates/demosaic) | Debayer VNG/PPG/AHD en Rust | MIT OR Apache-2.0 | https://crates.io/crates/demosaic |
+| [jpeg-encoder](https://crates.io/crates/jpeg-encoder) | Compresión MJPEG de la cámara virtual | (MIT OR Apache-2.0) AND IJG | https://crates.io/crates/jpeg-encoder |
 | [DejaVu Fonts](https://dejavu-fonts.github.io/) | Tipografía del wordmark | Bitstream Vera / DejaVu | `assets/fonts/LICENSE` |
 | [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) | Cámara virtual (módulo de kernel, no incluido) | GPL-2.0 | https://github.com/v4l2loopback/v4l2loopback |
 | [PipeWire](https://pipewire.org/) | Audio (runtime, no incluido) | MIT / LGPL-2.1-or-later | https://pipewire.org/ |
