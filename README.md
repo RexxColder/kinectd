@@ -59,6 +59,23 @@ cd kinectd
 
 El `AppRun` levanta el daemon si no hay otro corriendo y abre la GUI. Los logs del daemon quedan en `~/.cache/kinectd/kinectd-appimage.log`.
 
+### Menú de aplicaciones
+
+El AppImage no instala solo una entrada de menú. Para agregar **kinectd** al menú de KDE/GNOME, ejecutá el instalador con la ruta del AppImage:
+
+```bash
+./packaging/install-desktop.sh dist/kinectd-0.1.0-x86_64.AppImage
+```
+
+Crea `~/.local/share/applications/kinectd.desktop`, instala el icono en `~/.local/share/icons/hicolor/scalable/apps/kinectd.svg` y refresca el menú. Si movés el AppImage, volvé a ejecutar el instalador con la ruta nueva.
+
+En el release también están `install-desktop.sh`, `kinectd.desktop` y `kinectd.svg` para hacer lo mismo sin clonar el repo:
+
+```bash
+chmod +x install-desktop.sh
+./install-desktop.sh kinectd-0.1.0-x86_64.AppImage
+```
+
 ## Compilar y correr desde el código
 
 ```bash

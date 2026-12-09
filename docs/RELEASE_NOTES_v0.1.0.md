@@ -12,6 +12,7 @@ Primer release de **kinectd**, la reescritura en Rust de Kinect for Linux para K
 - **Motor y LED** por `02bb` IF0/IF1 (tilt 5°→0° y LED verde/rojo/verde probados).
 - **Firmware**: valida header/versión/SHA-256, sube el UAC y espera `02bb`; si falta, descarga/extrae el KinectRuntime oficial.
 - **AppImage** x86-64 con daemon, GUI, libfreenect/libusb y herramientas de extracción.
+- **Entrada de menú `.desktop`** + instalador para KDE/GNOME.
 
 ## Probado
 
@@ -26,6 +27,9 @@ Primer release de **kinectd**, la reescritura en Rust de Kinect for Linux para K
 
 - `kinectd-0.1.0-x86_64.AppImage`
 - `SHA256SUMS`
+- `install-desktop.sh` (launcher de menú)
+- `kinectd.desktop` (entrada de referencia)
+- `kinectd.svg` (icono)
 
 Verificá el AppImage:
 
@@ -34,6 +38,17 @@ sha256sum -c SHA256SUMS
 chmod +x kinectd-0.1.0-x86_64.AppImage
 ./kinectd-0.1.0-x86_64.AppImage
 ```
+
+### Menú de aplicaciones
+
+Descargá `install-desktop.sh`, `kinectd.desktop` y `kinectd.svg` en la misma carpeta que el AppImage y ejecutá:
+
+```bash
+chmod +x install-desktop.sh
+./install-desktop.sh kinectd-0.1.0-x86_64.AppImage
+```
+
+El instalador crea `~/.local/share/applications/kinectd.desktop`, instala el icono y refresca el menú. Si movés el AppImage, volvé a ejecutarlo con la ruta nueva.
 
 ## Requisitos
 
