@@ -92,6 +92,7 @@ fn quality_label(quality: VideoQuality) -> &'static str {
 enum FirmwareState {
     Loaded,
     Missing,
+    NoDevice,
     Downloading,
     Uploading,
     WaitingReconnect,
@@ -194,15 +195,14 @@ impl KinectApp {
         let (motor_tx, motor_rx) = start_motor_worker();
         let (firmware_tx, firmware_rx) = mpsc::channel();
         let firmware = detect_firmware_state();
-        let show_firmware_modal = matches!(firmware, FirmwareState::Missing);
-        Self {
+        let mut app = Self {
             preview: Some(make_test_pattern(&cc.egui_ctx)),
             mode: CameraMode::Rgb,
             quality: VideoQuality::Auto,
             virtual_cam: true,
             recording: false,
             firmware,
-            show_firmware_modal,
+            show_firmware_modal: false,
             show_settings: false,
             eula_accepted: false,
             progress: 0.0,
@@ -229,7 +229,11 @@ impl KinectApp {
             firmware_tx,
             firmware_rx,
             firmware_phase: String::new(),
+        };
+        if matches!(app.firmware, FirmwareState::Missing) {
+            app.start_auto_firmware();
         }
+        app
     }
 
     fn p(&self) -> Palette {
@@ -238,6 +242,36 @@ impl KinectApp {
 
     fn toast(&mut self, text: impl Into<String>) {
         self.toast = Some((text.into(), Instant::now() + Duration::from_secs(4)));
+    }
+
+    /// Auto-inyección silenciosa: si el UAC ya está cacheado, lo sube sin popup.
+    /// Si no hay cache, deja el flujo manual (modal) para aceptar licencia/descargar.
+    fn start_auto_firmware(&mut self) {
+        if matches!(
+            self.firmware,
+            FirmwareState::Downloading | FirmwareState::Uploading | FirmwareState::WaitingReconnect
+        ) {
+            return;
+        }
+        let image = match kinectd_firmware::load_default() {
+            Ok(image) => image,
+            Err(_) => {
+                // Sin firmware cacheado: mostrar modal para descarga manual (primera vez).
+                self.show_firmware_modal = true;
+                return;
+            }
+        };
+        self.firmware = FirmwareState::Uploading;
+        self.progress = 0.70;
+        self.firmware_phase = "Cargando firmware UAC en el Kinect…".to_owned();
+        self.reconnect_until = None;
+        self.motor_state = MotorState::Idle;
+        self.show_firmware_modal = false;
+        let tx = self.firmware_tx.clone();
+        std::thread::spawn(move || {
+            upload_firmware_image(image, tx);
+        });
+        // Silent: sin modal ni toast; el estado se ve en la barra inferior.
     }
 
     fn start_download(&mut self) {
@@ -503,6 +537,7 @@ impl KinectApp {
             }
             FirmwareState::WaitingReconnect => ("Reconectando…", ACCENT),
             FirmwareState::Missing | FirmwareState::Error(_) => ("Requiere firmware", WARN),
+            FirmwareState::NoDevice => ("Sin Kinect", WARN),
         };
         let rect = Rect::from_min_size(
             pos2(preview.left() + 18.0, preview.top() + 88.0),
@@ -1053,6 +1088,7 @@ impl KinectApp {
                     RichText::new(match &self.firmware {
                         FirmwareState::Loaded => "Cargado",
                         FirmwareState::Missing => "No cargado",
+                        FirmwareState::NoDevice => "Sin Kinect",
                         FirmwareState::Downloading => "Descargando",
                         FirmwareState::Uploading => "Subiendo",
                         FirmwareState::WaitingReconnect => "Reconectando…",
@@ -1157,7 +1193,13 @@ impl eframe::App for KinectApp {
                 if matches!(detected, FirmwareState::Loaded) {
                     self.show_firmware_modal = false;
                 }
+                let became_missing = matches!(detected, FirmwareState::Missing)
+                    && matches!(self.firmware, FirmwareState::NoDevice | FirmwareState::Loaded);
                 self.firmware = detected;
+                if became_missing {
+                    // Reinicio/reconexión: inyectar UAC cacheado automáticamente (silent).
+                    self.start_auto_firmware();
+                }
             }
         }
 
@@ -1575,7 +1617,7 @@ fn detect_firmware_state() -> FirmwareState {
     } else if bootloader {
         FirmwareState::Missing
     } else {
-        FirmwareState::Missing
+        FirmwareState::NoDevice
     }
 }
 
