@@ -429,11 +429,11 @@ impl KinectApp {
                 self.overlay_dock(ui, preview);
 
                 let footer = if self.real_camera {
-                    "USB 1-1.2 · v0.1.0"
+                    "USB 1-1.2 · v0.1.1"
                 } else if self.demo {
-                    "DEMO · USB 1-1.2 · v0.1.0"
+                    "DEMO · USB 1-1.2 · v0.1.1"
                 } else {
-                    "SIN SEÑAL · USB 1-1.2 · v0.1.0"
+                    "SIN SEÑAL · USB 1-1.2 · v0.1.1"
                 };
                 ui.painter().text(
                     pos2(preview.right() - 18.0, preview.bottom() - 10.0),
@@ -1071,7 +1071,7 @@ impl KinectApp {
                 }
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("kinectd · 0.1.0")
+                    RichText::new("kinectd · 0.1.1")
                         .size(10.0)
                         .color(p.muted),
                 );

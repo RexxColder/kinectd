@@ -45,20 +45,25 @@ Pendiente:
 El [release](https://github.com/RexxColder/kinectd/releases/latest) incluye el AppImage para x86-64:
 
 ```bash
-chmod +x kinectd-0.1.0-x86_64.AppImage
-./kinectd-0.1.0-x86_64.AppImage
+chmod +x kinectd-0.1.1-x86_64.AppImage
+./kinectd-0.1.1-x86_64.AppImage
 ```
 
-**Instalación desde cero (recomendada):** en una instalación nueva de Arch/Debian/Fedora,
-`packaging/install.sh` instala las dependencias del sistema (incluye `libfreenect` desde AUR en
-Arch, ya que salió de los repos oficiales), los headers del kernel y `v4l2loopback-dkms`,
-las reglas udev (`uaccess` + `GROUP=video`), la configuración de modprobe y `modules-load.d`
-para que `/dev/video10` exista también después de reiniciar, carga el módulo y aplica las ACL
-a los Kinect ya conectados. También instala el **icono** (SVG + PNG) y la entrada del menú:
+**Instalación desde cero (recomendada):** descargá el bundle
+`kinectd-0.1.1-linux-x86_64.tar.gz` (trae el AppImage y todo `packaging/`), extraelo y ejecutá
+`packaging/install.sh`. En una instalación nueva de Arch/Debian/Fedora instala las dependencias
+del sistema (incluye `libfreenect` desde AUR en Arch, ya que salió de los repos oficiales),
+los headers del kernel y `v4l2loopback-dkms`, las reglas udev (`uaccess` + `GROUP=video`),
+la configuración de modprobe y `modules-load.d` para que `/dev/video10` exista también después
+de reiniciar, carga el módulo y aplica las ACL a los Kinect ya conectados. También instala el
+**icono** (SVG + PNG) y la entrada del menú:
 
 ```bash
-./packaging/install.sh kinectd-0.1.0-x86_64.AppImage
+tar -xzf kinectd-0.1.1-linux-x86_64.tar.gz
+./packaging/install.sh
 ```
+
+Si descargás `install.sh` suelto del release, él mismo baja el bundle y usa sus archivos.
 
 Si ya corrés el AppImage sin haber instalado el sistema, `AppRun` intenta cargar
 `v4l2loopback` con `sudo -n modprobe` (o `pkexec` si hay polkit) y muestra un aviso claro
@@ -70,7 +75,7 @@ También se puede generar localmente:
 git clone https://github.com/RexxColder/kinectd.git
 cd kinectd
 ./packaging/build-appimage.sh
-./dist/kinectd-0.1.0-x86_64.AppImage
+./dist/kinectd-0.1.1-x86_64.AppImage
 ```
 
 El `AppRun` levanta el daemon si no hay otro corriendo y abre la GUI. Los logs del daemon quedan en `~/.cache/kinectd/kinectd-appimage.log`.
@@ -80,7 +85,7 @@ El `AppRun` levanta el daemon si no hay otro corriendo y abre la GUI. Los logs d
 El AppImage no instala solo una entrada de menú. Para agregar **kinectd** al menú de KDE/GNOME, ejecutá el instalador con la ruta del AppImage:
 
 ```bash
-./packaging/install-desktop.sh dist/kinectd-0.1.0-x86_64.AppImage
+./packaging/install-desktop.sh dist/kinectd-0.1.1-x86_64.AppImage
 ```
 
 Crea `~/.local/share/applications/kinectd.desktop`, instala el icono en
@@ -90,7 +95,7 @@ a ejecutar el instalador con la ruta nueva. También acepta `--full` para llamar
 `packaging/install.sh`:
 
 ```bash
-./packaging/install-desktop.sh --full kinectd-0.1.0-x86_64.AppImage
+./packaging/install-desktop.sh --full kinectd-0.1.1-x86_64.AppImage
 ```
 
 ## Compilar y correr desde el código

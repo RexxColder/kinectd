@@ -2,26 +2,52 @@
 # Instalación completa de kinectd desde un sistema recién instalado.
 #
 # Uso:
-#   ./packaging/install.sh [/ruta/kinectd-0.1.0-x86_64.AppImage]
+#   ./packaging/install.sh [/ruta/kinectd-0.1.1-x86_64.AppImage]
+#
+# Si se descarga install.sh suelto desde el release, baja automáticamente el
+# bundle con el resto de los archivos de packaging y el AppImage.
 #
 # Hace todo lo que el AppImage no puede hacer sin root:
 #   1. Dependencias del sistema (v4l2loopback-dkms + headers del kernel,
 #      libfreenect, cabextract, 7z, zenity para el selector de archivos).
-#   2. Reglas udev uaccess y configuración del módulo v4l2loopback.
+#   2. Reglas udev uaccess/GROUP=video y configuración del módulo v4l2loopback.
 #   3. Carga el módulo y verifica /dev/video10.
 #   4. Instala el icono y la entrada de menú apuntando al AppImage.
 set -euo pipefail
 
+RELEASE_VERSION="0.1.1"
+RELEASE_BASE="https://github.com/RexxColder/kinectd/releases/download/v${RELEASE_VERSION}"
+
+say() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'AVISO: %s\n' "$*" >&2; }
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Si falta algún archivo de packaging (install.sh descargado solo), traemos
+# el bundle del release a ~/.cache/kinectd y lo usamos como directorio base.
+if [ ! -f "$SCRIPT_DIR/install-desktop.sh" ] || [ ! -f "$SCRIPT_DIR/udev/90-kinectd.rules" ] \
+   || [ ! -f "$SCRIPT_DIR/modprobe.d/kinectd.conf" ] || [ ! -f "$SCRIPT_DIR/modules-load.d/kinectd.conf" ]; then
+    BUNDLE_DIR="$HOME/.cache/kinectd/release-v${RELEASE_VERSION}"
+    if [ ! -f "$BUNDLE_DIR/packaging/udev/90-kinectd.rules" ]; then
+        say "Faltan archivos de packaging; descargando bundle v${RELEASE_VERSION}…"
+        mkdir -p "$BUNDLE_DIR"
+        curl -fL --max-time 180 \
+            "${RELEASE_BASE}/kinectd-${RELEASE_VERSION}-linux-x86_64.tar.gz" \
+            -o "$BUNDLE_DIR/bundle.tar.gz"
+        tar -xzf "$BUNDLE_DIR/bundle.tar.gz" -C "$BUNDLE_DIR"
+    fi
+    SCRIPT_DIR="$BUNDLE_DIR/packaging"
+fi
+
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-APPIMAGE="${1:-$ROOT/dist/kinectd-0.1.0-x86_64.AppImage}"
+APPIMAGE="${1:-$ROOT/dist/kinectd-${RELEASE_VERSION}-x86_64.AppImage}"
+if [ ! -f "$APPIMAGE" ] && [ -f "$ROOT/kinectd-${RELEASE_VERSION}-x86_64.AppImage" ]; then
+    APPIMAGE="$ROOT/kinectd-${RELEASE_VERSION}-x86_64.AppImage"
+fi
 
 . /etc/os-release
 DISTRO_ID="${ID:-}"
 DISTRO_LIKE="${ID_LIKE:-}"
-
-say() { printf '\n==> %s\n' "$*"; }
-warn() { printf 'AVISO: %s\n' "$*" >&2; }
 
 # Con pipefail, `grep -q` puede provocar SIGPIPE en el comando anterior;
 # awk consume toda la entrada y evita falsos negativos.

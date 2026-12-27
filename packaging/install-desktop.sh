@@ -2,7 +2,7 @@
 # Instala un launcher de menú para el AppImage de kinectd.
 #
 # Uso:
-#   ./install-desktop.sh [/ruta/kinectd-0.1.0-x86_64.AppImage]
+#   ./install-desktop.sh [/ruta/kinectd-0.1.1-x86_64.AppImage]
 #
 # Crea ~/.local/share/applications/kinectd.desktop, instala el icono y apunta
 # el Exec al AppImage indicado. No copia el AppImage: si lo movés, volvé a
@@ -11,16 +11,16 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-APPIMAGE="${1:-$ROOT/dist/kinectd-0.1.0-x86_64.AppImage}"
+APPIMAGE="${1:-$ROOT/dist/kinectd-0.1.1-x86_64.AppImage}"
 
 if [ "${1:-}" = "--full" ]; then
     shift
-    exec bash "$SCRIPT_DIR/install.sh" "${1:-$ROOT/dist/kinectd-0.1.0-x86_64.AppImage}"
+    exec bash "$SCRIPT_DIR/install.sh" "${1:-$ROOT/dist/kinectd-0.1.1-x86_64.AppImage}"
 fi
 
 if [ ! -f "$APPIMAGE" ]; then
     echo "No encuentro el AppImage: $APPIMAGE" >&2
-    echo "Uso: $0 [/ruta/kinectd-0.1.0-x86_64.AppImage]" >&2
+    echo "Uso: $0 [/ruta/kinectd-0.1.1-x86_64.AppImage]" >&2
     exit 1
 fi
 if [ ! -x "$APPIMAGE" ]; then
