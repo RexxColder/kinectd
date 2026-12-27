@@ -7,11 +7,30 @@ export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/usr/lib/7zip:${LD_LIBRARY_PATH:-}"
 LOG_DIR="$HOME/.cache/kinectd"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/kinectd-appimage.log"
+CTRL="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kinectd/control.sock"
+
+if [ ! -e /dev/video10 ]; then
+    echo "kinectd: /dev/video10 no existe; intentando cargar v4l2loopback…" >>"$LOG"
+    if ! sudo -n modprobe v4l2loopback >>"$LOG" 2>&1 && command -v pkexec >/dev/null 2>&1; then
+        pkexec modprobe v4l2loopback >>"$LOG" 2>&1 || true
+    fi
+fi
+if [ ! -e /dev/video10 ]; then
+    echo "kinectd: falta /dev/video10. Instalá el sistema con:" >>"$LOG"
+    echo "  packaging/install.sh  (o: sudo modprobe v4l2loopback)" >>"$LOG"
+    echo "kinectd: falta /dev/video10; ejecutá packaging/install.sh o 'sudo modprobe v4l2loopback'" >&2
+fi
 
 DAEMON_PID=""
-if ! pgrep -x kinectd >/dev/null 2>&1; then
+if [ -e /dev/video10 ] && ! pgrep -x kinectd >/dev/null 2>&1; then
     "$HERE/usr/bin/kinectd" --device /dev/video10 >>"$LOG" 2>&1 &
     DAEMON_PID=$!
+    # Espera breve a que el daemon cree el socket de control antes de abrir la GUI.
+    i=0
+    while [ ! -S "$CTRL" ] && [ "$i" -lt 30 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
 fi
 
 cleanup() {

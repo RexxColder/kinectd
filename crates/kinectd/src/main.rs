@@ -35,7 +35,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let device = parse_device();
     eprintln!("kinectd: cámara -> {device}");
 
-    let dev = v4l::Device::with_path(&device)?;
+    let dev = v4l::Device::with_path(&device).map_err(|err| {
+        format!(
+            "no pude abrir {device}: {err}. Si no existe, cargá v4l2loopback \
+             (sudo modprobe v4l2loopback) o ejecutá packaging/install.sh"
+        )
+    })?;
     let fmt = Format::new(
         kinectd_video::WIDTH as u32,
         kinectd_video::HEIGHT as u32,

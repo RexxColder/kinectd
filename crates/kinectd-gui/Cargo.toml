@@ -10,3 +10,5 @@ egui.workspace = true
 kinectd-video = { path = "../kinectd-video" }
 kinectd-usb = { path = "../kinectd-usb" }
 kinectd-firmware = { path = "../kinectd-firmware" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = "0.15"

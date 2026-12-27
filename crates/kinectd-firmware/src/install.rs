@@ -148,6 +148,33 @@ where
     load(&dest)
 }
 
+/// Valida un UAC elegido por el usuario y lo cachea en la ruta estándar.
+/// No modifica ni borra el archivo original.
+pub fn cache_firmware(image: &FirmwareImage) -> Result<FirmwareImage, String> {
+    validate_for_1473(image)?;
+    let dest_dir = firmware_dir()?;
+    fs::create_dir_all(&dest_dir)
+        .map_err(|e| format!("No pude crear {}: {e}", dest_dir.display()))?;
+    let dest = dest_dir.join(UAC_NAME);
+    // Si el usuario eligió directamente el UAC ya cacheado, no lo borramos.
+    let same_file = match (image.path.canonicalize(), dest.canonicalize()) {
+        (Ok(selected), Ok(cached)) => selected == cached,
+        _ => false,
+    };
+    if same_file {
+        let _ = fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+        return load(&dest);
+    }
+    if dest.exists() {
+        let _ = fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+        let _ = fs::remove_file(&dest);
+    }
+    fs::copy(&image.path, &dest)
+        .map_err(|e| format!("No pude cachear el firmware en {}: {e}", dest.display()))?;
+    let _ = fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+    load(&dest)
+}
+
 fn download<F>(dest: &Path, progress: &mut F) -> Result<(), String>
 where
     F: FnMut(InstallEvent),
@@ -278,7 +305,7 @@ fn installer_url() -> String {
     std::env::var("K4W_INSTALLER_URL").unwrap_or_else(|_| INSTALLER_URL.to_owned())
 }
 
-fn cache_dir() -> Result<PathBuf, String> {
+pub fn cache_dir() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("XDG_CACHE_HOME") {
         return Ok(PathBuf::from(dir).join("kinectd"));
     }

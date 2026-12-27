@@ -1,10 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="56" fill="#0e1116"/>
-  <circle cx="128" cy="112" r="58" fill="#5eead4" opacity="0.16"/>
-  <circle cx="128" cy="112" r="42" fill="#5eead4"/>
-  <circle cx="128" cy="112" r="18" fill="#0e1116"/>
-  <circle cx="128" cy="112" r="8" fill="#5eead4"/>
-  <rect x="76" y="188" width="104" height="10" rx="5" fill="#2a3342"/>
-  <rect x="96" y="204" width="64" height="6" rx="3" fill="#1d2430"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17202a"/>
+      <stop offset="1" stop-color="#0b0f15"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="43%" r="48%">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7ff3e0"/>
+      <stop offset="0.55" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3543"/>
+      <stop offset="1" stop-color="#161d27"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <rect x="2" y="2" width="252" height="252" rx="54" fill="none" stroke="#5eead4" stroke-opacity="0.16" stroke-width="2"/>
+  <circle cx="128" cy="110" r="104" fill="url(#glow)"/>
+
+  <!-- Ondas de profundidad / IR -->
+  <path d="M60 78a86 86 0 0 1 136 0" fill="none" stroke="#5eead4" stroke-opacity="0.22" stroke-width="3" stroke-linecap="round"/>
+  <path d="M76 90a68 68 0 0 1 104 0" fill="none" stroke="#5eead4" stroke-opacity="0.34" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Cuerpo del sensor Kinect -->
+  <rect x="40" y="126" width="176" height="66" rx="20" fill="url(#body)" stroke="#3b4a5c" stroke-width="2"/>
+  <rect x="52" y="136" width="152" height="8" rx="4" fill="#384657" opacity="0.7"/>
+
+  <!-- Lente RGB central -->
+  <circle cx="128" cy="106" r="52" fill="#0d131b" stroke="#5eead4" stroke-opacity="0.35" stroke-width="2"/>
+  <circle cx="128" cy="106" r="42" fill="url(#lens)"/>
+  <circle cx="128" cy="106" r="26" fill="#0b1017"/>
+  <circle cx="128" cy="106" r="16" fill="#16212c" stroke="#d97757" stroke-width="3"/>
+  <circle cx="120" cy="98" r="5" fill="#e8fffb" opacity="0.9"/>
+
+  <!-- Emisores IR y cámara de profundidad -->
+  <circle cx="68" cy="166" r="9" fill="#0d131b" stroke="#5eead4" stroke-opacity="0.55" stroke-width="2"/>
+  <circle cx="68" cy="166" r="4" fill="#5eead4"/>
+  <circle cx="188" cy="166" r="9" fill="#0d131b" stroke="#d97757" stroke-opacity="0.75" stroke-width="2"/>
+  <circle cx="188" cy="166" r="4" fill="#d97757"/>
+  <circle cx="128" cy="168" r="6" fill="#5eead4" opacity="0.45"/>
+
+  <!-- Base / patita -->
+  <rect x="100" y="192" width="56" height="10" rx="5" fill="#2a3543"/>
+  <rect x="84" y="204" width="88" height="6" rx="3" fill="#1b2430"/>
 </svg>

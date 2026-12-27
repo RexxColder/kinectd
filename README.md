@@ -25,7 +25,7 @@ Funciona en un **Kinect for Windows v1 (1473)** sobre **Arch Linux**:
 
 Pendiente:
 
-1. systemd de usuario + instalador udev `uaccess` + nombre estable `/dev/kinect-camera`.
+1. systemd de usuario + nombre estable `/dev/kinect-camera`.
 2. Probar el cold boot completo (desenchufar/enchufar, `02ad` → subida → `02bb`) en otra máquina.
 3. Probar en otras distros y en el modelo 1414.
 4. Skeleton tracking del proyecto original: **no** está portado.
@@ -34,10 +34,11 @@ Pendiente:
 
 - **Hardware:** Kinect for Windows v1 **1473** (probado) o Xbox 360 Kinect 1414 (cámara/audio; el motor puede requerir otro firmware).
 - **Sistema:** Linux x86-64, USB 2.0, PipeWire.
-- **Kernel:** `v4l2loopback` para la cámara virtual.
-- **Permisos:** reglas udev para acceder al Kinect sin root (ver abajo).
-- **Para compilar:** Rust 1.85+, `libfreenect`/`libusb` (headers y libs), `cabextract` y `7z` si vas a generar el AppImage.
-- **AppImage:** `appimagetool` solo para construir; el AppImage ya incluye `libfreenect`, `libusb`, `cabextract` y `7z`.
+- **Kernel:** `v4l2loopback` (DKMS + headers del kernel en ejecución) para la cámara virtual `/dev/video10`.
+- **Permisos:** reglas udev `uaccess` para acceder al Kinect sin root (ver abajo).
+- **Para compilar:** Rust 1.85+, `clang`/`libclang` (bindgen de v4l2), `libfreenect`/`libusb` (headers y libs), `cabextract` y `7z` si vas a generar el AppImage.
+- **Selector de archivos:** `xdg-desktop-portal` o `zenity` para el diálogo nativo de «Archivo local».
+- **AppImage:** `build-appimage.sh` descarga `appimagetool` automáticamente si no está; el AppImage ya incluye `libfreenect`, `libusb`, `cabextract` y `7z`.
 
 ## Descargar / instalar
 
@@ -47,6 +48,21 @@ El [release](https://github.com/RexxColder/kinectd/releases/latest) incluye el A
 chmod +x kinectd-0.1.0-x86_64.AppImage
 ./kinectd-0.1.0-x86_64.AppImage
 ```
+
+**Instalación desde cero (recomendada):** en una instalación nueva de Arch/Debian/Fedora,
+`packaging/install.sh` instala las dependencias del sistema (incluye `libfreenect` desde AUR en
+Arch, ya que salió de los repos oficiales), los headers del kernel y `v4l2loopback-dkms`,
+las reglas udev (`uaccess` + `GROUP=video`), la configuración de modprobe y `modules-load.d`
+para que `/dev/video10` exista también después de reiniciar, carga el módulo y aplica las ACL
+a los Kinect ya conectados. También instala el **icono** (SVG + PNG) y la entrada del menú:
+
+```bash
+./packaging/install.sh kinectd-0.1.0-x86_64.AppImage
+```
+
+Si ya corrés el AppImage sin haber instalado el sistema, `AppRun` intenta cargar
+`v4l2loopback` con `sudo -n modprobe` (o `pkexec` si hay polkit) y muestra un aviso claro
+si `/dev/video10` no existe.
 
 También se puede generar localmente:
 
@@ -67,13 +83,14 @@ El AppImage no instala solo una entrada de menú. Para agregar **kinectd** al me
 ./packaging/install-desktop.sh dist/kinectd-0.1.0-x86_64.AppImage
 ```
 
-Crea `~/.local/share/applications/kinectd.desktop`, instala el icono en `~/.local/share/icons/hicolor/scalable/apps/kinectd.svg` y refresca el menú. Si movés el AppImage, volvé a ejecutar el instalador con la ruta nueva.
-
-En el release también están `install-desktop.sh`, `kinectd.desktop` y `kinectd.svg` para hacer lo mismo sin clonar el repo:
+Crea `~/.local/share/applications/kinectd.desktop`, instala el icono en
+`~/.local/share/icons/hicolor/{scalable,256x256,128x128}/apps/kinectd.*` (el mismo
+icono que usa la ventana de la app) y refresca el menú. Si movés el AppImage, volvé
+a ejecutar el instalador con la ruta nueva. También acepta `--full` para llamar a
+`packaging/install.sh`:
 
 ```bash
-chmod +x install-desktop.sh
-./install-desktop.sh kinectd-0.1.0-x86_64.AppImage
+./packaging/install-desktop.sh --full kinectd-0.1.0-x86_64.AppImage
 ```
 
 ## Compilar y correr desde el código
@@ -87,13 +104,15 @@ cargo build --release -p kinectd -p kinectd-gui
 Dependencias por distro (nombres orientativos):
 
 ```bash
-# Arch
-sudo pacman -S --needed base-devel rust libfreenect libusb v4l2loopback-dkms \
-    v4l-utils pipewire cabextract 7zip
+# Arch (libfreenect está en AUR: yay -S libfreenect / paru -S libfreenect)
+# Usá linux-zen-headers / linux-lts-headers si corres otro kernel.
+sudo pacman -S --needed base-devel rust clang libusb pkgconf v4l2loopback-dkms \
+    linux-headers v4l-utils pipewire cabextract 7zip zenity
 
 # Debian/Ubuntu
 sudo apt install build-essential cargo libfreenect-dev libusb-1.0-0-dev \
-    v4l2loopback-dkms v4l-utils pipewire cabextract p7zip-full
+    "linux-headers-$(uname -r)" v4l2loopback-dkms v4l-utils pipewire \
+    cabextract p7zip-full zenity acl
 ```
 
 ## Permisos y cámara virtual
@@ -106,6 +125,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 
 sudo install -Dm644 packaging/modprobe.d/kinectd.conf /etc/modprobe.d/kinectd.conf
+sudo install -Dm644 packaging/modules-load.d/kinectd.conf /etc/modules-load.d/kinectd.conf
 sudo modprobe v4l2loopback
 ```
 
@@ -118,7 +138,10 @@ v4l2-ctl --list-devices
 #     /dev/video10
 ```
 
-> Las reglas `uaccess` están incluidas pero **todavía no las validé en un sistema limpio**. Si venís del proyecto original, las reglas viejas con `MODE=0666` también funcionan; no mezcles ambas. El módulo `v4l2loopback` debe estar cargado con `exclusive_caps=1`.
+> Las reglas `uaccess` + `GROUP=video` y el cargado automático del módulo están incluidos
+> en `packaging/install.sh` y validados en Arch. Si venís del proyecto original, las reglas
+> viejas con `MODE=0666` también funcionan; no mezcles ambas. El módulo `v4l2loopback`
+> debe estar cargado con `exclusive_caps=1`.
 
 ## Uso
 
@@ -129,7 +152,7 @@ En la GUI:
 - **Virtual** prende/apaga la cámara virtual; el resto de las apps la ven como una webcam.
 - **La GUI no abre `/dev/video10`**: recibe el preview por `preview.sock`. Podés dejarla abierta mientras Discord/Chrome/Firefox usan la cámara.
 - **Motor**: tilt y LED se aplican solos, con debounce; no hay botón “Aplicar”.
-- **Firmware**: si `02bb` ya está, no hay popup. Si el Kinect vuelve a `02ad`, ofrece descargar/extraer/subir y esperar la reconexión.
+- **Firmware**: si `02bb` ya está, no hay popup. Si el Kinect vuelve a `02ad`, ofrece descargar/extraer/subir y esperar la reconexión. El botón **Archivo local** abre un selector nativo de archivos para elegir un `KinectRuntime-v1.8-Setup.exe` o un UAC `.bin` ya descargado; valida SHA-256/header, lo cachea y lo sube al dispositivo sin necesidad de descargar nada.
 
 El daemon expone un socket local en `$XDG_RUNTIME_DIR/kinectd/control.sock` (0600):
 
@@ -234,10 +257,13 @@ crates/
   kinectd-firmware/  # validación, upload, descarga y extracción
 packaging/
   AppRun
+  install.sh            # instalación completa desde cero (deps + módulo + udev + menú/icono)
+  install-desktop.sh    # instala icono y .desktop del AppImage
   build-appimage.sh
   kinectd.desktop
-  kinectd.svg
+  kinectd.svg / kinectd.png / kinectd-128.png   # icono de la app (menú y ventana)
   modprobe.d/kinectd.conf
+  modules-load.d/kinectd.conf
   udev/90-kinectd.rules
 docs/
   MIGRACION.md
@@ -248,7 +274,7 @@ assets/fonts/        # DejaVu Serif + licencia
 ## Problemas comunes
 
 - **`LIBUSB_ERROR_BUSY` / la cámara no abre:** hay otro daemon o el `k4wd` viejo corriendo. Pará el servicio viejo, matá el proceso por PID y, si hace falta, desenchufá/enchufá el Kinect.
-- **`/dev/video10` no existe:** cargá `v4l2loopback` con el módulo configurado (`sudo modprobe v4l2loopback`) y revisá `v4l2-ctl --list-devices`.
+- **`/dev/video10` no existe:** ejecutá `./packaging/install.sh <AppImage>` (instala headers, DKMS y carga el módulo en cada arranque) o cargalo a mano con `sudo modprobe v4l2loopback` y revisá `v4l2-ctl --list-devices`. Si usás Secure Boot, los módulos DKMS hay que firmarlos.
 - **La GUI no muestra imagen:** verificá que exista `$XDG_RUNTIME_DIR/kinectd/preview.sock` y que el daemon esté corriendo; la GUI ya no abre `/dev/video10`.
 - **Discord/Chrome/Firefox no ven la cámara:** el daemon tiene que estar escribiendo (comprobá `v4l2-ctl -d /dev/video10 --list-formats-ext`); cerrá la app que ya esté usando el stream y reiniciá la que falla. v4l2loopback admite un solo lector de streaming; la GUI ya no compite.
 - **Una app vieja no acepta MJPEG:** la cámara virtual entrega `MJPG`; si la app no lo soporta, todavía no hay fallback YUYV. Chrome, Firefox y Discord sí lo aceptan.

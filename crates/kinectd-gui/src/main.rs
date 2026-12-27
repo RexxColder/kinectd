@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -289,35 +289,51 @@ impl KinectApp {
                     }
                 }
             };
+            upload_firmware_image(image, tx);
+        });
+    }
 
-            let _ = tx.send(FirmwareEvent::Progress {
-                progress: 0.72,
-                phase: "Subiendo al Kinect…".to_owned(),
-            });
-            let result = kinectd_firmware::upload(&image, |event| {
-                use kinectd_firmware::UploadEvent;
-                let (progress, phase) = match event {
-                    UploadEvent::Validated => (0.72, "Firmware validado".to_owned()),
-                    UploadEvent::Uploading { sent, total } => (
-                        0.72 + 0.22 * (sent as f32 / total.max(1) as f32),
-                        "Subiendo al Kinect…".to_owned(),
-                    ),
-                    UploadEvent::Launching => (0.95, "Iniciando firmware…".to_owned()),
-                    UploadEvent::WaitingRuntime => {
-                        (0.96, "Esperando a que el Kinect vuelva…".to_owned())
-                    }
-                    UploadEvent::Done => (1.0, "Firmware cargado".to_owned()),
-                };
+    /// Abre el selector nativo de archivos para usar un KinectRuntime.exe o un
+    /// UAC .bin ya descargado, sin depender de la descarga automática.
+    fn pick_local_firmware(&mut self) {
+        let start_dir = kinectd_firmware::cache_dir()
+            .ok()
+            .filter(|p| p.is_dir())
+            .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from));
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Seleccionar firmware o instalador de Kinect")
+            .add_filter("Firmware / instalador Kinect", &["bin", "exe"])
+            .add_filter("Todos los archivos", &["*"]);
+        if let Some(dir) = start_dir {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(path) = dialog.pick_file() {
+            self.start_local_file(path);
+        }
+    }
+
+    fn start_local_file(&mut self, path: PathBuf) {
+        self.firmware = FirmwareState::Downloading;
+        self.progress = 0.0;
+        self.firmware_phase = format!(
+            "Abriendo {}…",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        self.reconnect_until = None;
+        self.motor_state = MotorState::Idle;
+        self.show_firmware_modal = true;
+        let tx = self.firmware_tx.clone();
+        std::thread::spawn(move || {
+            let image = match prepare_local_firmware(&path, |progress, phase| {
                 let _ = tx.send(FirmwareEvent::Progress { progress, phase });
-            });
-            match result {
-                Ok(()) => {
-                    let _ = tx.send(FirmwareEvent::Done);
-                }
+            }) {
+                Ok(image) => image,
                 Err(err) => {
                     let _ = tx.send(FirmwareEvent::Error(err));
+                    return;
                 }
-            }
+            };
+            upload_firmware_image(image, tx);
         });
     }
 
@@ -890,7 +906,7 @@ impl KinectApp {
                             if ui.button("Cancelar").clicked() {
                                 self.firmware = FirmwareState::Missing;
                                 self.progress = 0.0;
-                                self.toast("Descarga cancelada");
+                                self.toast("Operación cancelada");
                             }
                         });
                     });
@@ -922,7 +938,7 @@ impl KinectApp {
                                 .stroke(Stroke::new(1.0, p.border))
                                 .corner_radius(CornerRadius::same(9));
                         if ui.add(secondary).clicked() {
-                            self.toast("Selector de archivo en la próxima etapa");
+                            self.pick_local_firmware();
                         }
                     });
                     ui.add_space(6.0);
@@ -1678,12 +1694,92 @@ fn preview_path() -> Result<PathBuf, String> {
     Ok(PathBuf::from(runtime).join("kinectd/preview.sock"))
 }
 
+/// Prepara el firmware desde un archivo elegido por el usuario:
+/// - `KinectRuntime-v1.8-Setup.exe`: verifica SHA-256 y extrae el UAC.
+/// - `UAC-1.2.709.0.bin` u otra imagen UAC: valida header y SHA-256.
+/// En ambos casos lo cachea en `~/.local/share/kinectd/firmware/`.
+fn prepare_local_firmware<F>(path: &Path, mut progress: F) -> Result<kinectd_firmware::FirmwareImage, String>
+where
+    F: FnMut(f32, String),
+{
+    let is_installer = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("exe"));
+    let image = if is_installer {
+        progress(0.15, "Verificando instalador local…".to_owned());
+        kinectd_firmware::install_from_installer(path, |event| {
+            use kinectd_firmware::InstallEvent;
+            let (p, phase) = match event {
+                InstallEvent::Downloading { .. } => (0.2, "Verificando instalador…".to_owned()),
+                InstallEvent::VerifyingInstaller => (0.25, "Verificando instalador…".to_owned()),
+                InstallEvent::Extracting => (0.45, "Extrayendo UACFirmware…".to_owned()),
+                InstallEvent::VerifyingFirmware => (0.62, "Verificando firmware…".to_owned()),
+                InstallEvent::Done => (0.70, "Firmware listo".to_owned()),
+            };
+            progress(p, phase);
+        })?
+    } else {
+        progress(0.45, "Validando imagen UAC…".to_owned());
+        let image = kinectd_firmware::load(path)?;
+        kinectd_firmware::cache_firmware(&image)?
+    };
+    progress(0.70, "Firmware listo".to_owned());
+    Ok(image)
+}
+
+fn upload_firmware_image(image: kinectd_firmware::FirmwareImage, tx: Sender<FirmwareEvent>) {
+    let _ = tx.send(FirmwareEvent::Progress {
+        progress: 0.72,
+        phase: "Subiendo al Kinect…".to_owned(),
+    });
+    let result = kinectd_firmware::upload(&image, |event| {
+        use kinectd_firmware::UploadEvent;
+        let (progress, phase) = match event {
+            UploadEvent::Validated => (0.72, "Firmware validado".to_owned()),
+            UploadEvent::Uploading { sent, total } => (
+                0.72 + 0.22 * (sent as f32 / total.max(1) as f32),
+                "Subiendo al Kinect…".to_owned(),
+            ),
+            UploadEvent::Launching => (0.95, "Iniciando firmware…".to_owned()),
+            UploadEvent::WaitingRuntime => {
+                (0.96, "Esperando a que el Kinect vuelva…".to_owned())
+            }
+            UploadEvent::Done => (1.0, "Firmware cargado".to_owned()),
+        };
+        let _ = tx.send(FirmwareEvent::Progress { progress, phase });
+    });
+    match result {
+        Ok(()) => {
+            let _ = tx.send(FirmwareEvent::Done);
+        }
+        Err(err) => {
+            let _ = tx.send(FirmwareEvent::Error(err));
+        }
+    }
+}
+
+/// Icono embebido del paquete (packaging/kinectd.png) para la ventana nativa.
+fn app_icon() -> Option<egui::IconData> {
+    let img = image::load_from_memory(include_bytes!("../../../packaging/kinectd.png")).ok()?;
+    let rgba = img.to_rgba8();
+    Some(egui::IconData {
+        rgba: rgba.as_raw().clone(),
+        width: rgba.width(),
+        height: rgba.height(),
+    })
+}
+
 fn main() -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1180.0, 760.0])
+        .with_min_inner_size([960.0, 640.0])
+        .with_title("kinectd");
+    if let Some(icon) = app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size([960.0, 640.0])
-            .with_title("kinectd"),
+        viewport,
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
@@ -1693,4 +1789,30 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| Ok(Box::new(KinectApp::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_is_a_valid_rgba_png() {
+        let icon = app_icon().expect("no pude decodificar el icono embebido");
+        assert_eq!(icon.width, 256);
+        assert_eq!(icon.height, 256);
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+    }
+
+    #[test]
+    fn local_uac_is_validated_and_cached() {
+        let path = kinectd_firmware::default_paths()
+            .into_iter()
+            .find(|p| p.is_file());
+        let Some(path) = path else { return };
+        let mut phases = Vec::new();
+        let image = prepare_local_firmware(&path, |_, phase| phases.push(phase))
+            .expect("no pude preparar el UAC local");
+        assert_eq!(image.data.len(), kinectd_firmware::FW_SIZE);
+        assert!(!phases.is_empty());
+    }
 }
