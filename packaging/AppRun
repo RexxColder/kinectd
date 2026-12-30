@@ -21,8 +21,21 @@ if [ ! -e /dev/video10 ]; then
     echo "kinectd: falta /dev/video10; ejecutá packaging/install.sh o 'sudo modprobe v4l2loopback'" >&2
 fi
 
+# Si el servicio systemd de usuario está activo, el daemon ya lo gestiona
+# systemd: no lo arrancamos ni lo matamos al cerrar la GUI.
+SERVICE_ACTIVE=0
+if command -v systemctl >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    systemctl --user is-active --quiet kinectd.service && SERVICE_ACTIVE=1
+fi
+
+# Auto-inyección silenciosa del UAC cacheado (nunca descarga) para instalaciones
+# sin servicio systemd. Si udev ya lo cargó, el helper sale sin tocar nada.
+if [ -x "$HERE/usr/bin/kinectd-firmware-autoload" ]; then
+    "$HERE/usr/bin/kinectd-firmware-autoload" >>"$LOG" 2>&1 || true
+fi
+
 DAEMON_PID=""
-if [ -e /dev/video10 ] && ! pgrep -x kinectd >/dev/null 2>&1; then
+if [ "$SERVICE_ACTIVE" -eq 0 ] && [ -e /dev/video10 ] && ! pgrep -x kinectd >/dev/null 2>&1; then
     "$HERE/usr/bin/kinectd" --device /dev/video10 >>"$LOG" 2>&1 &
     DAEMON_PID=$!
     # Espera breve a que el daemon cree el socket de control antes de abrir la GUI.
@@ -34,6 +47,8 @@ if [ -e /dev/video10 ] && ! pgrep -x kinectd >/dev/null 2>&1; then
 fi
 
 cleanup() {
+    # Solo matamos el daemon si este AppRun lo arrancó; si lo dueña systemd,
+    # la sesión de kinectd debe quedar abierta al cerrar la ventana.
     if [ -n "$DAEMON_PID" ]; then
         kill "$DAEMON_PID" 2>/dev/null || true
     fi

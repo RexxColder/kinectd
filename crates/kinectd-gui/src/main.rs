@@ -22,6 +22,33 @@ const SUCCESS: Color32 = Color32::from_rgb(94, 139, 106);
 const REC: Color32 = Color32::from_rgb(192, 80, 77);
 const SERIF: &str = "serif";
 
+/// Persistencia mínima del aviso de firmware: si el usuario elige
+/// «No volver a preguntar», el modal no reaparece aunque el Kinect vuelva a
+/// `02ad` en cada init. Se puede revertir desde Ajustes → Firmware.
+fn firmware_prompt_marker() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("kinectd").join("skip-firmware-prompt"))
+}
+
+fn firmware_prompt_skipped() -> bool {
+    firmware_prompt_marker()
+        .map(|p| p.is_file())
+        .unwrap_or(false)
+}
+
+fn set_firmware_prompt_skipped(skip: bool) {
+    if let Some(path) = firmware_prompt_marker() {
+        if skip {
+            let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
+            let _ = std::fs::write(&path, b"1\n");
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Palette {
     bg: Color32,
@@ -156,6 +183,7 @@ struct KinectApp {
     recording: bool,
     firmware: FirmwareState,
     show_firmware_modal: bool,
+    skip_firmware_prompt: bool,
     show_settings: bool,
     eula_accepted: bool,
     progress: f32,
@@ -203,6 +231,7 @@ impl KinectApp {
             recording: false,
             firmware,
             show_firmware_modal: false,
+            skip_firmware_prompt: firmware_prompt_skipped(),
             show_settings: false,
             eula_accepted: false,
             progress: 0.0,
@@ -244,8 +273,10 @@ impl KinectApp {
         self.toast = Some((text.into(), Instant::now() + Duration::from_secs(4)));
     }
 
-    /// Auto-inyección silenciosa: si el UAC ya está cacheado, lo sube sin popup.
-    /// Si no hay cache, deja el flujo manual (modal) para aceptar licencia/descargar.
+    /// Auto-inyección silenciosa: si el UAC (o el instalador) ya está cacheado,
+    /// lo sube sin popup en cada init del dispositivo. Si no hay nada cacheado,
+    /// recién muestra el modal para aceptar licencia/descargar (y solo si el
+    /// usuario no eligió «No volver a preguntar»).
     fn start_auto_firmware(&mut self) {
         if matches!(
             self.firmware,
@@ -253,11 +284,14 @@ impl KinectApp {
         ) {
             return;
         }
-        let image = match kinectd_firmware::load_default() {
+        let image = match kinectd_firmware::ensure_firmware_cached(|_| {}) {
             Ok(image) => image,
             Err(_) => {
-                // Sin firmware cacheado: mostrar modal para descarga manual (primera vez).
-                self.show_firmware_modal = true;
+                // Sin firmware cacheado: modal solo en la primera vez, salvo
+                // que el usuario haya pedido que no se le vuelva a preguntar.
+                if !self.skip_firmware_prompt {
+                    self.show_firmware_modal = true;
+                }
                 return;
             }
         };
@@ -462,12 +496,13 @@ impl KinectApp {
                 self.overlay_motor(ui, preview);
                 self.overlay_dock(ui, preview);
 
+                let version = env!("CARGO_PKG_VERSION");
                 let footer = if self.real_camera {
-                    "USB 1-1.2 · v0.1.1"
+                    format!("USB 1-1.2 · v{version}")
                 } else if self.demo {
-                    "DEMO · USB 1-1.2 · v0.1.1"
+                    format!("DEMO · USB 1-1.2 · v{version}")
                 } else {
-                    "SIN SEÑAL · USB 1-1.2 · v0.1.1"
+                    format!("SIN SEÑAL · USB 1-1.2 · v{version}")
                 };
                 ui.painter().text(
                     pos2(preview.right() - 18.0, preview.bottom() - 10.0),
@@ -977,20 +1012,49 @@ impl KinectApp {
                         }
                     });
                     ui.add_space(6.0);
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Solo cámara").size(11.0).color(p.muted),
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Solo cámara").size(11.0).color(p.muted),
+                                )
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE),
                             )
-                            .fill(Color32::TRANSPARENT)
-                            .stroke(Stroke::NONE),
+                            .clicked()
+                        {
+                            self.show_firmware_modal = false;
+                            self.firmware = FirmwareState::Missing;
+                            self.toast("Modo solo cámara · podés cargar el firmware cuando quieras");
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("No volver a preguntar")
+                                        .size(11.0)
+                                        .color(p.muted),
+                                )
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE),
+                            )
+                            .clicked()
+                        {
+                            set_firmware_prompt_skipped(true);
+                            self.skip_firmware_prompt = true;
+                            self.show_firmware_modal = false;
+                            self.firmware = FirmwareState::Missing;
+                            self.toast("Aviso desactivado · podés reactivarlo en Ajustes → Firmware");
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "Si el firmware ya está cacheado, se sube automáticamente en cada init; \
+                             este aviso solo aparece cuando falta o falla la carga.",
                         )
-                        .clicked()
-                    {
-                        self.show_firmware_modal = false;
-                        self.firmware = FirmwareState::Missing;
-                        self.toast("Modo solo cámara · podés cargar el firmware cuando quieras");
-                    }
+                        .size(10.0)
+                        .color(p.muted),
+                    );
 
                     if let FirmwareState::Error(e) = &self.firmware {
                         ui.add_space(6.0);
@@ -1105,9 +1169,26 @@ impl KinectApp {
                     self.show_firmware_modal = true;
                     self.show_settings = false;
                 }
+                if ui
+                    .checkbox(
+                        &mut self.skip_firmware_prompt,
+                        "No mostrar el aviso de firmware",
+                    )
+                    .changed()
+                {
+                    set_firmware_prompt_skipped(self.skip_firmware_prompt);
+                }
+                ui.label(
+                    RichText::new(
+                        "El UAC cacheado se sube solo al conectar el Kinect; \
+                         esto solo oculta el diálogo de descarga.",
+                    )
+                    .size(10.0)
+                    .color(p.muted),
+                );
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("kinectd · 0.1.1")
+                    RichText::new(format!("kinectd · {}", env!("CARGO_PKG_VERSION")))
                         .size(10.0)
                         .color(p.muted),
                 );

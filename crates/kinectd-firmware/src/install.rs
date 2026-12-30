@@ -12,7 +12,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -46,6 +46,28 @@ where
     ensure_firmware_forced(progress)
 }
 
+/// Resuelve el firmware usando **solo archivos ya cacheados** (UAC validado o
+/// instalador oficial en `~/.cache/kinectd`). Nunca inicia una descarga: pensado
+/// para la auto-inyección silenciosa en cada init del dispositivo.
+pub fn ensure_firmware_cached<F>(mut progress: F) -> Result<FirmwareImage, String>
+where
+    F: FnMut(InstallEvent),
+{
+    if let Ok(image) = load_default() {
+        progress(InstallEvent::Done);
+        return Ok(image);
+    }
+    let cache = cache_dir()?;
+    let installer = cache.join("KinectRuntime-v1.8-Setup.exe");
+    if !installer.is_file() {
+        return Err(
+            "No hay firmware UAC ni instalador cacheado; la carga automática no descarga nada."
+                .to_owned(),
+        );
+    }
+    installer_to_cache(&installer, &mut progress)
+}
+
 /// Fuerza la descarga y extracción aunque ya exista un UAC en las rutas
 /// estándar. Pensado para tests y para “recargar firmware”.
 pub fn ensure_firmware_forced<F>(mut progress: F) -> Result<FirmwareImage, String>
@@ -67,50 +89,19 @@ where
         }
         download(&installer, &mut progress)?;
     }
-
-    progress(InstallEvent::VerifyingInstaller);
-    let hash = file_sha256(&installer)?;
-    if hash != INSTALLER_SHA256 {
-        let _ = fs::remove_file(&installer);
-        return Err(format!(
-            "SHA-256 del instalador no coincide: {hash} (esperado {INSTALLER_SHA256})"
-        ));
-    }
-
-    progress(InstallEvent::Extracting);
-    let tmp = tempfile::Builder::new()
-        .prefix("kinectd-fw-")
-        .tempdir_in(&cache)
-        .map_err(|e| format!("No pude crear temporal: {e}"))?;
-    extract_uac(&installer, tmp.path())?;
-
-    let extracted = find_uac(tmp.path())?;
-    let image = load(&extracted)?;
-    progress(InstallEvent::VerifyingFirmware);
-    validate_for_1473(&image)?;
-
-    let dest_dir = firmware_dir()?;
-    fs::create_dir_all(&dest_dir)
-        .map_err(|e| format!("No pude crear {}: {e}", dest_dir.display()))?;
-    let dest = dest_dir.join(UAC_NAME);
-    if dest.exists() {
-        let _ = fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
-        let _ = fs::remove_file(&dest);
-    }
-    fs::copy(&extracted, &dest)
-        .map_err(|e| format!("No pude cachear el firmware en {}: {e}", dest.display()))?;
-    let _ = fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
-
-    // El instalador queda en cache para no volver a bajarlo; el UAC es el
-    // archivo que se reutiliza en cada init.
-    progress(InstallEvent::Done);
-    load(&dest)
+    installer_to_cache(&installer, &mut progress)
 }
-
 
 /// Extrae y cachea el UAC desde un instalador local, sin borrar el archivo
 /// del usuario. Útil para probar o para usuarios offline.
 pub fn install_from_installer<F>(installer: &Path, mut progress: F) -> Result<FirmwareImage, String>
+where
+    F: FnMut(InstallEvent),
+{
+    installer_to_cache(installer, &mut progress)
+}
+
+fn installer_to_cache<F>(installer: &Path, progress: &mut F) -> Result<FirmwareImage, String>
 where
     F: FnMut(InstallEvent),
 {
@@ -233,6 +224,7 @@ where
 
 fn extract_uac(installer: &Path, out: &Path) -> Result<(), String> {
     let status = Command::new("cabextract")
+        .arg("-q")
         .arg("-F")
         .arg("0")
         .arg("-F")
@@ -240,6 +232,8 @@ fn extract_uac(installer: &Path, out: &Path) -> Result<(), String> {
         .arg("-d")
         .arg(out)
         .arg(installer)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .map_err(|e| format!("cabextract no está disponible: {e}. Instalá cabextract."))?;
     if !status.success() {
@@ -254,9 +248,13 @@ fn extract_uac(installer: &Path, out: &Path) -> Result<(), String> {
     let status = Command::new("7z")
         .arg("e")
         .arg("-y")
+        .arg("-bso0")
+        .arg("-bsp0")
         .arg(&msi)
         .arg(format!("-o{}", out.display()))
         .arg("UACFirmware")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .map_err(|e| format!("7z no está disponible: {e}. Instalá p7zip."))?;
     if !status.success() {

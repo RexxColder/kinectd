@@ -1,0 +1,4 @@
+# kinectd: auto-inyección del UAC cacheado al aparecer el bootloader 02ad.
+# El firmware se carga en RAM (no en flash): hay que reenviarlo en cada
+# arranque o reconexión USB. El helper valida SHA-256 y nunca descarga.
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ad", RUN+="/bin/sh -c 'setsid /usr/local/bin/kinectd-firmware-autoload </dev/null >>/var/log/kinectd-firmware.log 2>&1 &'"

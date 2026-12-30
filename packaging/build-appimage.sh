@@ -35,6 +35,7 @@ for tool in cabextract 7z; do
 done
 
 cargo build --release -p kinectd -p kinectd-gui
+cargo build --release -p kinectd-firmware --bin kinectd-firmware-autoload
 
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" \
@@ -47,6 +48,7 @@ mkdir -p "$APPDIR/usr/bin" \
 
 install -m 0755 "$ROOT/target/release/kinectd" "$APPDIR/usr/bin/kinectd"
 install -m 0755 "$ROOT/target/release/kinectd-gui" "$APPDIR/usr/bin/kinectd-gui"
+install -m 0755 "$ROOT/target/release/kinectd-firmware-autoload" "$APPDIR/usr/bin/kinectd-firmware-autoload"
 install -m 0755 "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
 install -m 0644 "$ROOT/packaging/kinectd.desktop" \
     "$APPDIR/usr/share/applications/kinectd.desktop"

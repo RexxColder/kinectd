@@ -19,13 +19,13 @@ Funciona en un **Kinect for Windows v1 (1473)** sobre **Arch Linux**:
 - **GUI sin ocupar la cámara**: el preview llega por `$XDG_RUNTIME_DIR/kinectd/preview.sock` (0600).
 - **Micrófono UAC** nativo por PipeWire después de cargar el firmware (probado a 48 kHz).
 - **Motor y LED** por `02bb` IF0/IF1, sin desbindear `snd-usb-audio` (tilt y LED probados).
-- **Firmware**: valida header/versión/SHA-256, sube el UAC y espera `02bb`; si falta, descarga/extrae el instalador oficial de Microsoft.
+- **Firmware**: valida header/versión/SHA-256, sube el UAC y espera `02bb`; una vez cacheado se reenvía solo en cada init/reconexión (sin popup ni descarga), y si falta ofrece descargar/extraer el instalador oficial de Microsoft.
 - **Calidad de imagen**: Bayer→RGB con VNG/PPG/bilinear y selección automática según el CPU.
 - **AppImage** de ~7,1 MB con daemon, GUI y herramientas de extracción.
 
 Pendiente:
 
-1. systemd de usuario + nombre estable `/dev/kinect-camera`.
+1. Nombre estable `/dev/kinect-camera`.
 2. Probar el cold boot completo (desenchufar/enchufar, `02ad` → subida → `02bb`) en otra máquina.
 3. Probar en otras distros y en el modelo 1414.
 4. Skeleton tracking del proyecto original: **no** está portado.
@@ -45,21 +45,23 @@ Pendiente:
 El [release](https://github.com/RexxColder/kinectd/releases/latest) incluye el AppImage para x86-64:
 
 ```bash
-chmod +x kinectd-0.1.1-x86_64.AppImage
-./kinectd-0.1.1-x86_64.AppImage
+chmod +x kinectd-0.1.3-x86_64.AppImage
+./kinectd-0.1.3-x86_64.AppImage
 ```
 
 **Instalación desde cero (recomendada):** descargá el bundle
-`kinectd-0.1.1-linux-x86_64.tar.gz` (trae el AppImage y todo `packaging/`), extraelo y ejecutá
+`kinectd-0.1.3-linux-x86_64.tar.gz` (trae el AppImage y todo `packaging/`), extraelo y ejecutá
 `packaging/install.sh`. En una instalación nueva de Arch/Debian/Fedora instala las dependencias
 del sistema (incluye `libfreenect` desde AUR en Arch, ya que salió de los repos oficiales),
 los headers del kernel y `v4l2loopback-dkms`, las reglas udev (`uaccess` + `GROUP=video`),
 la configuración de modprobe y `modules-load.d` para que `/dev/video10` exista también después
 de reiniciar, carga el módulo y aplica las ACL a los Kinect ya conectados. También instala el
-**icono** (SVG + PNG) y la entrada del menú:
+**cargador automático de UAC** (`kinectd-firmware-autoload` + regla udev sobre `02ad`),
+el **servicio systemd de usuario** (`kinectd.service`, para que el daemon quede abierto
+al iniciar la sesión y al cerrar la GUI), y el **icono** (SVG + PNG) y la entrada del menú:
 
 ```bash
-tar -xzf kinectd-0.1.1-linux-x86_64.tar.gz
+tar -xzf kinectd-0.1.3-linux-x86_64.tar.gz
 ./packaging/install.sh
 ```
 
@@ -75,17 +77,17 @@ También se puede generar localmente:
 git clone https://github.com/RexxColder/kinectd.git
 cd kinectd
 ./packaging/build-appimage.sh
-./dist/kinectd-0.1.1-x86_64.AppImage
+./dist/kinectd-0.1.3-x86_64.AppImage
 ```
 
-El `AppRun` levanta el daemon si no hay otro corriendo y abre la GUI. Los logs del daemon quedan en `~/.cache/kinectd/kinectd-appimage.log`.
+El `AppRun` levanta el daemon solo si no está activo `kinectd.service`; si el servicio gestiona la sesión, cerrar la GUI **no** mata el daemon. Los logs del daemon quedan en `~/.cache/kinectd/kinectd-appimage.log` y los de la carga de UAC en `/var/log/kinectd-firmware.log`.
 
 ### Menú de aplicaciones
 
 El AppImage no instala solo una entrada de menú. Para agregar **kinectd** al menú de KDE/GNOME, ejecutá el instalador con la ruta del AppImage:
 
 ```bash
-./packaging/install-desktop.sh dist/kinectd-0.1.1-x86_64.AppImage
+./packaging/install-desktop.sh dist/kinectd-0.1.3-x86_64.AppImage
 ```
 
 Crea `~/.local/share/applications/kinectd.desktop`, instala el icono en
@@ -95,7 +97,7 @@ a ejecutar el instalador con la ruta nueva. También acepta `--full` para llamar
 `packaging/install.sh`:
 
 ```bash
-./packaging/install-desktop.sh --full kinectd-0.1.1-x86_64.AppImage
+./packaging/install-desktop.sh --full kinectd-0.1.3-x86_64.AppImage
 ```
 
 ## Compilar y correr desde el código
@@ -157,7 +159,7 @@ En la GUI:
 - **Virtual** prende/apaga la cámara virtual; el resto de las apps la ven como una webcam.
 - **La GUI no abre `/dev/video10`**: recibe el preview por `preview.sock`. Podés dejarla abierta mientras Discord/Chrome/Firefox usan la cámara.
 - **Motor**: tilt y LED se aplican solos, con debounce; no hay botón “Aplicar”.
-- **Firmware**: si `02bb` ya está, no hay popup. Si el Kinect vuelve a `02ad`, ofrece descargar/extraer/subir y esperar la reconexión. El botón **Archivo local** abre un selector nativo de archivos para elegir un `KinectRuntime-v1.8-Setup.exe` o un UAC `.bin` ya descargado; valida SHA-256/header, lo cachea y lo sube al dispositivo sin necesidad de descargar nada.
+- **Firmware**: si `02bb` ya está, no hay popup. Si el Kinect vuelve a `02ad` (cada init o reconexión), sube el UAC cacheado **sin popup ni descarga**; udev y `kinectd.service` también lo hacen aunque no abras la GUI. El modal solo aparece la primera vez, cuando no hay firmware ni instalador cacheado: podés descargarlo, elegir un archivo local o marcar **«No volver a preguntar»** (se reactiva en **Ajustes → Firmware**). El botón **Archivo local** abre un selector nativo para elegir un `KinectRuntime-v1.8-Setup.exe` o un UAC `.bin`; valida SHA-256/header, lo cachea y lo sube sin descargar nada.
 
 El daemon expone un socket local en `$XDG_RUNTIME_DIR/kinectd/control.sock` (0600):
 
@@ -225,7 +227,7 @@ Kinect 1473
 
 El firmware UAC de Microsoft no forma parte del repositorio ni del AppImage. Si falta, la GUI ofrece descargar el **KinectRuntime v1.8** oficial, verificar su SHA-256, extraer el UAC y subirlo al Kinect. El instalador y el firmware quedan cacheados localmente; no se redistribuyen.
 
-Sin firmware el Kinect aparece como `045e:02ad`; después de la subida, como `045e:02bb`. El flujo de subida está implementado y probado con el instalador local, pero **falta validar el cold boot completo** en un arranque limpio.
+Sin firmware el Kinect aparece como `045e:02ad`; después de la subida, como `045e:02bb`. El firmware se carga en **RAM, no en flash**: por eso hay que reenviarlo en cada arranque o reconexión USB, pero el **download/extracción se hace una sola vez**. Con `packaging/install.sh`, el UAC validado se instala en `/usr/lib/firmware/kinect_uac_firmware.bin` y la regla `91-kinectd-autoload.rules` lo sube sola apenas enumera `02ad`, sin preguntar ni acceder a internet.
 
 ## Migración desde Kinect for Linux
 
@@ -259,17 +261,19 @@ crates/
   kinectd-gui/       # GUI eframe/egui
   kinectd-video/     # libfreenect FFI + Bayer→RGB + IR/depth + YUYV
   kinectd-usb/       # motor/LED por rusb
-  kinectd-firmware/  # validación, upload, descarga y extracción
+  kinectd-firmware/  # validación, upload, descarga y extracción + bin kinectd-firmware-autoload
 packaging/
   AppRun
-  install.sh            # instalación completa desde cero (deps + módulo + udev + menú/icono)
+  install.sh            # instalación completa (deps + módulo + udev + firmware + systemd + menú/icono)
   install-desktop.sh    # instala icono y .desktop del AppImage
   build-appimage.sh
   kinectd.desktop
   kinectd.svg / kinectd.png / kinectd-128.png   # icono de la app (menú y ventana)
   modprobe.d/kinectd.conf
   modules-load.d/kinectd.conf
+  systemd/kinectd.service
   udev/90-kinectd.rules
+  udev/91-kinectd-autoload.rules
 docs/
   MIGRACION.md
   screenshot.png
@@ -289,8 +293,8 @@ assets/fonts/        # DejaVu Serif + licencia
 
 ## Roadmap
 
-- Instalador con systemd de usuario, udev `uaccess` y `/dev/kinect-camera` estable.
-- Cold boot probado en un sistema limpio y en otra distro.
+- Nombre estable `/dev/kinect-camera`.
+- Cold boot probado en otra distro.
 - Probar 1414 y otros modelos.
 - Evaluar upscale 2× opcional; no se incluyó para no romper compatibilidad en PCs lentas.
 - Skeleton tracking: fuera del alcance actual; queda en el proyecto original.

@@ -1606,7 +1606,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kinectd"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "jpeg-encoder",
  "kinectd-video",
@@ -1615,9 +1615,10 @@ dependencies = [
 
 [[package]]
 name = "kinectd-firmware"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "hex",
+ "libc",
  "rusb",
  "sha2",
  "tempfile",
@@ -1626,7 +1627,7 @@ dependencies = [
 
 [[package]]
 name = "kinectd-gui"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "eframe",
  "egui",
@@ -1639,14 +1640,14 @@ dependencies = [
 
 [[package]]
 name = "kinectd-usb"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "rusb",
 ]
 
 [[package]]
 name = "kinectd-video"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "demosaic",
  "libc",

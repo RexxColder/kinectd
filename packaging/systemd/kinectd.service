@@ -1,0 +1,18 @@
+[Unit]
+Description=kinectd — daemon de cámara Kinect v1 (/dev/video10)
+Documentation=https://github.com/RexxColder/kinectd
+After=graphical-session.target
+
+[Service]
+Type=simple
+# El firmware UAC se sube desde el caché local en cada init del dispositivo
+# (nunca descarga). Si el Kinect no está conectado, no bloquea el daemon.
+ExecStartPre=-/usr/local/bin/kinectd-firmware-autoload
+ExecStart=%h/.local/share/kinectd/app/usr/bin/kinectd --device /dev/video10
+Environment=LD_LIBRARY_PATH=%h/.local/share/kinectd/app/usr/lib:%h/.local/share/kinectd/app/usr/lib/7zip
+Restart=always
+RestartSec=3
+TimeoutStartSec=60
+
+[Install]
+WantedBy=default.target
