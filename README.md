@@ -155,7 +155,7 @@ v4l2-ctl --list-devices
 En la GUI:
 
 - **RGB / IR / Depth** cambian el stream del daemon. IR es gris real y depth usa un mapa de calor cálido.
-- **Ajustes → Imagen** elige **Auto / Suave / Equilibrada / Nítida**. Auto mide el CPU al arrancar.
+- **Ajustes** guarda tema (oscuro por defecto), modo demo, calidad y aviso de firmware en `~/.config/kinectd/settings`; **Imagen** elige **Auto / Suave / Equilibrada / Nítida** y se aplica al daemon al abrir la app. Auto mide el CPU al arrancar.
 - **Virtual** prende/apaga la cámara virtual; el resto de las apps la ven como una webcam.
 - **La GUI no abre `/dev/video10`**: recibe el preview por `preview.sock`. Podés dejarla abierta mientras Discord/Chrome/Firefox usan la cámara.
 - **Motor**: tilt y LED se aplican solos, con debounce; no hay botón “Aplicar”.

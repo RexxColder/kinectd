@@ -22,29 +22,97 @@ const SUCCESS: Color32 = Color32::from_rgb(94, 139, 106);
 const REC: Color32 = Color32::from_rgb(192, 80, 77);
 const SERIF: &str = "serif";
 
-/// Persistencia mínima del aviso de firmware: si el usuario elige
-/// «No volver a preguntar», el modal no reaparece aunque el Kinect vuelva a
-/// `02ad` en cada init. Se puede revertir desde Ajustes → Firmware.
-fn firmware_prompt_marker() -> Option<PathBuf> {
+/// Ajustes persistentes de la GUI (tema, demo, calidad y aviso de firmware).
+/// Se guardan en `$XDG_CONFIG_HOME/kinectd/settings` (o `~/.config/kinectd/settings`)
+/// en formato `clave=valor`, sin dependencias extra.
+#[derive(Clone, Copy)]
+struct Settings {
+    dark: bool,
+    demo: bool,
+    quality: VideoQuality,
+    skip_firmware_prompt: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark: true, // Tema oscuro por defecto
+            demo: true,
+            quality: VideoQuality::Auto,
+            skip_firmware_prompt: false,
+        }
+    }
+}
+
+fn settings_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("kinectd").join("settings"))
+}
+
+fn legacy_skip_prompt_marker() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
     Some(base.join("kinectd").join("skip-firmware-prompt"))
 }
 
-fn firmware_prompt_skipped() -> bool {
-    firmware_prompt_marker()
-        .map(|p| p.is_file())
-        .unwrap_or(false)
-}
+impl Settings {
+    fn load() -> Self {
+        let mut s = Self::default();
+        // Migración desde v0.1.3: el aviso se guardaba en un archivo marcador.
+        s.skip_firmware_prompt = legacy_skip_prompt_marker()
+            .map(|p| p.is_file())
+            .unwrap_or(false);
+        let Some(path) = settings_path() else {
+            return s;
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return s;
+        };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match (key.trim(), value.trim()) {
+                ("dark", v) => s.dark = v == "true" || v == "1",
+                ("demo", v) => s.demo = v == "true" || v == "1",
+                ("quality", v) => {
+                    if let Some(q) = VideoQuality::from_str(v) {
+                        s.quality = q;
+                    }
+                }
+                ("skip_firmware_prompt", v) => {
+                    s.skip_firmware_prompt = v == "true" || v == "1";
+                }
+                _ => {}
+            }
+        }
+        s
+    }
 
-fn set_firmware_prompt_skipped(skip: bool) {
-    if let Some(path) = firmware_prompt_marker() {
-        if skip {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
-            let _ = std::fs::write(&path, b"1\n");
-        } else {
-            let _ = std::fs::remove_file(&path);
+    fn save(&self) {
+        let Some(path) = settings_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let content = format!(
+            "dark={}\ndemo={}\nquality={}\nskip_firmware_prompt={}\n",
+            self.dark,
+            self.demo,
+            self.quality.as_str(),
+            self.skip_firmware_prompt,
+        );
+        let tmp = path.with_extension("settings.tmp");
+        if std::fs::write(&tmp, content).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+        // Migración: el marcador viejo ya no es necesario.
+        if let Some(marker) = legacy_skip_prompt_marker() {
+            let _ = std::fs::remove_file(marker);
         }
     }
 }
@@ -215,8 +283,8 @@ struct KinectApp {
 impl KinectApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         setup_fonts(&cc.egui_ctx);
-        let dark = false;
-        apply_style(&cc.egui_ctx, dark);
+        let settings = Settings::load();
+        apply_style(&cc.egui_ctx, settings.dark);
         let latest_frame = Arc::new(Mutex::new(None));
         let capture_stop = Arc::new(AtomicBool::new(false));
         start_preview_thread(cc.egui_ctx.clone(), latest_frame.clone(), capture_stop.clone());
@@ -226,20 +294,20 @@ impl KinectApp {
         let mut app = Self {
             preview: Some(make_test_pattern(&cc.egui_ctx)),
             mode: CameraMode::Rgb,
-            quality: VideoQuality::Auto,
+            quality: settings.quality,
             virtual_cam: true,
             recording: false,
             firmware,
             show_firmware_modal: false,
-            skip_firmware_prompt: firmware_prompt_skipped(),
+            skip_firmware_prompt: settings.skip_firmware_prompt,
             show_settings: false,
             eula_accepted: false,
             progress: 0.0,
             toast: None,
             last_update: Instant::now(),
             fps: 30.0,
-            dark,
-            demo: true,
+            dark: settings.dark,
+            demo: settings.demo,
             tilt: 0.0,
             led: Led::Green,
             mic_level: 0.0,
@@ -259,6 +327,10 @@ impl KinectApp {
             firmware_rx,
             firmware_phase: String::new(),
         };
+        // Aplicamos la calidad guardada al daemon y migramos/creamos el archivo
+        // de ajustes (tema oscuro por defecto en la primera ejecución).
+        let _ = app.send_quality_silent(app.quality);
+        app.save_settings();
         if matches!(app.firmware, FirmwareState::Missing) {
             app.start_auto_firmware();
         }
@@ -437,30 +509,32 @@ impl KinectApp {
         }
     }
 
+    fn save_settings(&self) {
+        Settings {
+            dark: self.dark,
+            demo: self.demo,
+            quality: self.quality,
+            skip_firmware_prompt: self.skip_firmware_prompt,
+        }
+        .save();
+    }
+
+    /// Envía la calidad al daemon sin mostrar toasts (al arrancar la GUI).
+    fn send_quality_silent(&self, quality: VideoQuality) -> Result<(), String> {
+        let path = control_path()?;
+        let mut stream = UnixStream::connect(&path)
+            .map_err(|err| format!("kinectd no responde en {}: {err}", path.display()))?;
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        stream
+            .write_all(format!("quality {}\n", quality.as_str()).as_bytes())
+            .map_err(|err| format!("No pude cambiar la calidad: {err}"))
+    }
+
     fn set_daemon_quality(&mut self, quality: VideoQuality) {
         self.quality = quality;
-        let path = match control_path() {
-            Ok(path) => path,
-            Err(err) => {
-                self.toast(err);
-                return;
-            }
-        };
-        match UnixStream::connect(&path) {
-            Ok(mut stream) => {
-                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-                if let Err(err) = stream.write_all(
-                    format!("quality {}\n", quality.as_str()).as_bytes(),
-                ) {
-                    self.toast(format!("No pude cambiar la calidad: {err}"));
-                }
-            }
-            Err(err) => {
-                self.toast(format!(
-                    "kinectd no responde en {}: {err}",
-                    path.display()
-                ));
-            }
+        self.save_settings();
+        if let Err(err) = self.send_quality_silent(quality) {
+            self.toast(err);
         }
     }
 
@@ -1039,8 +1113,8 @@ impl KinectApp {
                             )
                             .clicked()
                         {
-                            set_firmware_prompt_skipped(true);
                             self.skip_firmware_prompt = true;
+                            self.save_settings();
                             self.show_firmware_modal = false;
                             self.firmware = FirmwareState::Missing;
                             self.toast("Aviso desactivado · podés reactivarlo en Ajustes → Firmware");
@@ -1091,9 +1165,15 @@ impl KinectApp {
                 );
                 if ui.checkbox(&mut self.dark, "Tema oscuro").changed() {
                     apply_style(ctx, self.dark);
+                    self.save_settings();
                 }
                 ui.add_space(8.0);
-                ui.checkbox(&mut self.demo, "Modo demo (patrón de prueba)");
+                if ui
+                    .checkbox(&mut self.demo, "Modo demo (patrón de prueba)")
+                    .changed()
+                {
+                    self.save_settings();
+                }
                 ui.add_space(12.0);
                 ui.separator();
                 ui.add_space(8.0);
@@ -1176,7 +1256,7 @@ impl KinectApp {
                     )
                     .changed()
                 {
-                    set_firmware_prompt_skipped(self.skip_firmware_prompt);
+                    self.save_settings();
                 }
                 ui.label(
                     RichText::new(

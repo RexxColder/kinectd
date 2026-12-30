@@ -27,9 +27,11 @@ de forma silenciosa usando solo el caché local.
   la GUI; si no hay servicio, sigue con el fallback de siempre y además dispara
   la auto-inyección silenciosa del UAC cacheado.
 - **GUI**: auto-inyección con `ensure_firmware_cached()` (también reutiliza el
-  instalador cacheado), opción **«No volver a preguntar»** en el modal, persistida
-  en `~/.config/kinectd/skip-firmware-prompt` y reversible desde **Ajustes → Firmware**.
-  El modal solo aparece si no existe ningún firmware cacheado y el usuario no lo desactivó.
+  instalador cacheado), **ajustes persistentes** en `~/.config/kinectd/settings`
+  (tema **oscuro por defecto**, modo demo, calidad y aviso de firmware; la calidad
+  guardada se aplica al daemon al abrir la app), opción **«No volver a preguntar»**
+  en el modal y reversible desde **Ajustes → Firmware**. El modal solo aparece si
+  no existe ningún firmware cacheado y el usuario no lo desactivó.
 - **`packaging/install.sh`**: instala el UAC validado en `/usr/lib/firmware/kinect_uac_firmware.bin`
   (desde el caché, sin descargar), el binario autoload en `/usr/local/bin/`, la regla
   udev, el servicio de usuario, la AppDir estable en `~/.local/share/kinectd/app` y
